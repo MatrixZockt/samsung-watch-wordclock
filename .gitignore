@@ -29,3 +29,6 @@ watchface-app/
 
 # vendored third-party watchface project, not part of this face
 wordclock/personal-watchface/
+
+# patched vendor binaries (modified Samsung firmware, not redistributed)
+watch-patches/

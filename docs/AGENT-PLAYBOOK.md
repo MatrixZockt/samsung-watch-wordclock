@@ -326,7 +326,18 @@ time before it ever touches hardware.
 
 ---
 
-## 9. Reversibility
+## 9. What is *not* in this repo, and why
+
+* **Patched vendor binaries** (`bc.so`, `bcf.so`, …) used to hide the factory
+  weight/battery labels. They are modified Samsung firmware and are not
+  redistributed here. If you want that cosmetic tweak, build your own and bind
+  it over `/usr/lib/libbincfg-factory.so`; the face does not depend on it.
+* **Firmware archives and Odin payloads** — multi-GB, and not needed to install
+  a face.
+* **Any machine-specific value** — addresses, hotspot credentials, MACs. They
+  live in `.env.local` (gitignored); `.env.example` shows the shape.
+
+## 10. Reversibility
 
 Nothing here writes to the root filesystem: bind mounts, one vconf value, and
 files under `/opt`. A reboot returns the watch to stock. `SAFETY.md` records the
