@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <g transform="scale(1.777778)">
+  <path d="M 227.41 14.66 A 172.0 172.0 0 0 1 336.64 251.05" fill="none" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.24"/>
+  <path d="M 336.64 251.05 A 172.0 172.0 0 0 1 56.44 299.65" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.36"/>
+  <path d="M 56.44 299.65 A 172.0 172.0 0 0 1 132.59 14.66" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.46"/>
+  <path d="M 132.59 14.66 A 172.0 172.0 0 0 1 348.19 216.00" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity="0.46"/>
+  <path d="M 348.19 216.00 A 172.0 172.0 0 0 1 84.82 323.26" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" opacity="0.36"/>
+  <path d="M 84.82 323.26 A 172.0 172.0 0 0 1 52.18 64.91" fill="none" stroke="#ffffff" stroke-width="1.0" stroke-linecap="round" opacity="0.24"/>
+  <line x1="180.00" y1="4.00" x2="180.00" y2="1.00" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="268.00" y1="27.58" x2="269.50" y2="24.98" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="332.42" y1="92.00" x2="335.02" y2="90.50" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="356.00" y1="180.00" x2="359.00" y2="180.00" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="332.42" y1="268.00" x2="335.02" y2="269.50" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="268.00" y1="332.42" x2="269.50" y2="335.02" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="180.00" y1="356.00" x2="180.00" y2="359.00" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="92.00" y1="332.42" x2="90.50" y2="335.02" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="27.58" y1="268.00" x2="24.98" y2="269.50" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="4.00" y1="180.00" x2="1.00" y2="180.00" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="27.58" y1="92.00" x2="24.98" y2="90.50" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <line x1="92.00" y1="27.58" x2="90.50" y2="24.98" stroke="#ffffff" stroke-width="0.7" opacity="0.10"/>
+  <circle cx="180.00" cy="3.5" r="2.2" fill="#c8553d" opacity="0.85"/>
+  <text x="167.50" y="318.00" text-anchor="middle" font-family="'Noto Sans CJK JP', 'Noto Sans JP', sans-serif" font-size="16.0" font-weight="300" fill="#ffffff" opacity="0.22">改</text>
+  <text x="192.50" y="318.00" text-anchor="middle" font-family="'Noto Sans CJK JP', 'Noto Sans JP', sans-serif" font-size="16.0" font-weight="300" fill="#ffffff" opacity="0.22">善</text>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest xmlns="http://tizen.org/ns/packages" api-version="5.5" package="org.buffy.wordclock" version="1.0.0">
+  <profile name="wearable"/>
+  <ui-application appid="org.buffy.wordclock" exec="index.html" type="web" nodisplay="false" taskmanage="false" multiple="false">
+    <label>Word Clock</label>
+    <icon>icon.png</icon>
+    <category name="com.samsung.watchface"/>
+  </ui-application>
+</manifest>

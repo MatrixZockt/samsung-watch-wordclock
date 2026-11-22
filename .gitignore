@@ -1,0 +1,31 @@
+# firmware archives / Odin payloads (multi-GB, reproducible)
+tools/*.zip
+tools/combo/
+tools/netodin/
+tools/.venv-sam/
+
+# scratch space: camera frames, pulled DBs, firmware backups
+tmp/
+backups/
+watch-backup-*/
+probe-wait.log
+
+# tool/editor noise
+__pycache__/
+*.pyc
+.freebuff/
+.cloud-attachments/
+.DS_Store
+
+# local machine state
+.watch-ip
+
+# nested repo, tracked separately
+watchface-app/
+
+# machine-local secrets (hotspot password, addresses)
+.env.local
+.watch-ip
+
+# vendored third-party watchface project, not part of this face
+wordclock/personal-watchface/

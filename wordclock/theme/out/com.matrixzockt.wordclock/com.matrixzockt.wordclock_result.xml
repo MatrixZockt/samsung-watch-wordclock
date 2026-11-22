@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Application type="clock">
+	<PackageName>com.matrixzockt.wordclock</PackageName>
+	<DisplayName>Word Clock</DisplayName>
+	<Preview>
+		<ClockType>com.matrixzockt.wordclock</ClockType>
+		<Backgrounds/>
+		<FontColor>
+			<Color a="255" b="255" g="255" r="255">White</Color>
+		</FontColor>
+	</Preview>
+	<Result/>
+</Application>

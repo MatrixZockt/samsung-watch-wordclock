@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Word Clock — watch preview</title>
+<style>
+  html, body { margin: 0; padding: 0; min-height: 100%; background: #0a0a0b;
+    font-family: "Helvetica Neue", Arial, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center;
+    justify-content: center; min-height: 100vh; gap: 40px; }
+  .watch { position: relative; width: 360px; height: 360px;
+    transform: scale(1.30); transform-origin: center; }
+  .screen { position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+    background: #000;
+    box-shadow: 0 0 0 9px #17171a, 0 0 0 10px #34343a, 0 0 0 11px #101012,
+                0 26px 70px rgba(0, 0, 0, 0.9); }
+  .btn { position: absolute; right: -14px; width: 10px; border-radius: 3px;
+    background: #232327; box-shadow: inset 0 0 0 1px #33333a; }
+  .btn.one { top: 118px; height: 46px; }
+  .btn.two { top: 176px; height: 30px; }
+  .caption { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: #4a4a50; }
+  
+  .face * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  .face {
+    position: relative;
+    width: 360px; height: 360px;
+    background: #000;
+  }
+
+  /* the text column */
+  .face .rows {
+    position: absolute;
+    left: 0; right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .face .row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+  }
+  .face .w {
+    display: flex;
+    transition: color 340ms ease;
+    color: rgba(255, 255, 255, 0.13);
+  }
+  .face .w.on { color: #ffffff; }
+  .face .w.on b { font-weight: 500; }
+  .face .w b {
+    display: block;
+    width: 20px;
+    font-family: "SamsungOne", "Samsung One", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    font-weight: 300;
+    line-height: 24px;
+    text-align: center;
+  }
+  /* the gap between two words on the same line */
+  .face .gap { width: 9px; flex: 0 0 9px; }
+
+  /* kaizen, side by side below the column: decoration, not a label */
+  .face .kanji {
+    position: absolute;
+    left: 0; right: 0;
+    top: 305px;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    font-family: "SamsungOne", "Noto Sans JP", "Hiragino Sans", sans-serif;
+    font-size: 16px;
+    line-height: 17px;
+    font-weight: 300;
+    color: rgba(255, 255, 255, 0.22);
+    pointer-events: none;
+  }
+
+  .face svg.chrome {
+    position: absolute; inset: 0;
+    width: 360px; height: 360px;
+    pointer-events: none;
+  }
+
+</style></head>
+<body>
+  <div class="watch">
+    <div class="screen"><div class="face">
+  <svg class="chrome" viewBox="0 0 360 360" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="rows" id="rows"></div>
+  <div class="kanji"><span>改</span><span>善</span></div>
+  </div></div>
+    <div class="btn one"></div><div class="btn two"></div>
+  </div>
+  <div class="caption">SM-R800 &middot; 360 &times; 360 &middot; word clock</div>
+  <script>
+    // Each line holds only its own words, so it centres exactly. Reading order
+    // is top to bottom, and only the words that are lit count.
+    var LINES = [
+      ["IT", "IS"],
+      ["QUARTER"],
+      ["TWENTY_M", "FIVE_M"],
+      ["HALF", "TEN_M", "TO"],
+      ["PAST", "NINE"],
+      ["ONE", "SIX", "THREE"],
+      ["FOUR", "FIVE_H", "TWO"],
+      ["EIGHT", "ELEVEN"],
+      ["SEVEN", "TWELVE"],
+      ["TEN_H", "OCLOCK"]
+    ];
+
+    var TEXT = {
+      IT: "IT", IS: "IS", QUARTER: "QUARTER",
+      TWENTY_M: "TWENTY", FIVE_M: "FIVE",
+      HALF: "HALF", TEN_M: "TEN", TO: "TO",
+      PAST: "PAST", NINE: "NINE",
+      ONE: "ONE", SIX: "SIX", THREE: "THREE",
+      FOUR: "FOUR", FIVE_H: "FIVE", TWO: "TWO",
+      EIGHT: "EIGHT", ELEVEN: "ELEVEN",
+      SEVEN: "SEVEN", TWELVE: "TWELVE",
+      TEN_H: "TEN", OCLOCK: "OCLOCK"
+    };
+
+    var HOURS = ["TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE_H",
+                 "SIX", "SEVEN", "EIGHT", "NINE", "TEN_H", "ELEVEN"];
+
+    var host = document.getElementById("rows");
+    var nodes = {};
+
+    LINES.forEach(function (line) {
+      var row = document.createElement("div");
+      row.className = "row";
+      line.forEach(function (key, i) {
+        if (i) {
+          var gap = document.createElement("i");
+          gap.className = "gap";
+          row.appendChild(gap);
+        }
+        var w = document.createElement("span");
+        w.className = "w";
+        w.setAttribute("data-key", key);
+        w.innerHTML = TEXT[key].split("").map(function (ch) {
+          return "<b>" + ch + "</b>";
+        }).join("");
+        row.appendChild(w);
+        nodes[key] = w;
+      });
+      host.appendChild(row);
+    });
+
+    function clear() {
+      for (var k in nodes) { nodes[k].classList.remove("on"); nodes[k].dataset.on = "0"; }
+    }
+
+    function light(name) {
+      var n = nodes[name];
+      if (!n) return;
+      n.classList.add("on");
+      n.dataset.on = "1";
+    }
+
+    function render() {
+      var now = new Date();
+      var h = now.getHours() % 12;
+      var m = now.getMinutes();
+      var step = Math.floor((m + 2.5) / 5) * 5;
+      if (step === 60) { step = 0; h = (h + 1) % 12; }
+
+      clear();
+      light("IT");
+      light("IS");
+
+      var past = true;
+      switch (step) {
+        case 5:  light("FIVE_M"); break;
+        case 10: light("TEN_M"); break;
+        case 15: light("QUARTER"); break;
+        case 20: light("TWENTY_M"); break;
+        case 25: light("TWENTY_M"); light("FIVE_M"); break;
+        case 30: light("HALF"); break;
+        case 35: light("TWENTY_M"); light("FIVE_M"); past = false; break;
+        case 40: light("TWENTY_M"); past = false; break;
+        case 45: light("QUARTER"); past = false; break;
+        case 50: light("TEN_M"); past = false; break;
+        case 55: light("FIVE_M"); past = false; break;
+      }
+
+      if (step !== 0) light(past ? "PAST" : "TO");
+
+      light(HOURS[past ? h : (h + 1) % 12]);
+      if (step === 0) light("OCLOCK");
+    }
+
+    // ---- chrome: a tapered brush ring, faint ticks, one seal ---------------
+    (function chrome() {
+      var NS = "http://www.w3.org/2000/svg";
+      var svg = document.querySelector(".face svg.chrome");
+      var cx = 180, cy = 180, R = 172;
+      var rad = function (d) { return d * Math.PI / 180; };
+
+      function pt(r, deg) {
+        return [cx + Math.cos(rad(deg)) * r, cy + Math.sin(rad(deg)) * r];
+      }
+
+      // An ensō: one stroke, tapering to nothing at both ends, open at the top.
+      var start = -74, sweep = 328;
+      var segments = [
+        [0.30, 1.0, 0.24],
+        [0.34, 1.6, 0.36],
+        [0.36, 2.2, 0.46],
+        [0.36, 2.2, 0.46],
+        [0.34, 1.6, 0.36],
+        [0.30, 1.0, 0.24]
+      ];
+      var t = 0;
+      segments.forEach(function (seg) {
+        var a1 = start + sweep * t;
+        var a2 = a1 + sweep * seg[0];
+        t += seg[0];
+        var p1 = pt(R, a1), p2 = pt(R, a2);
+        var path = document.createElementNS(NS, "path");
+        path.setAttribute("d", "M " + p1[0].toFixed(2) + " " + p1[1].toFixed(2) +
+                               " A " + R + " " + R + " 0 0 1 " +
+                               p2[0].toFixed(2) + " " + p2[1].toFixed(2));
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "#ffffff");
+        path.setAttribute("stroke-width", seg[1]);
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("opacity", seg[2]);
+        svg.appendChild(path);
+      });
+
+      // twelve faint ticks, just outside the stroke
+      for (var i = 0; i < 12; i++) {
+        var a = (i / 12) * 360 - 90;
+        var i1 = pt(176, a), i2 = pt(179, a);
+        var line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", i1[0]); line.setAttribute("y1", i1[1]);
+        line.setAttribute("x2", i2[0]); line.setAttribute("y2", i2[1]);
+        line.setAttribute("stroke", "#ffffff");
+        line.setAttribute("stroke-width", 0.7);
+        line.setAttribute("opacity", 0.10);
+        svg.appendChild(line);
+      }
+
+      // the seal, sitting in the opening of the stroke
+      var dot = document.createElementNS(NS, "circle");
+      dot.setAttribute("cx", cx);
+      dot.setAttribute("cy", 3.5);
+      dot.setAttribute("r", 2.2);
+      dot.setAttribute("fill", "#c8553d");
+      dot.setAttribute("opacity", 0.85);
+      svg.appendChild(dot);
+    })();
+
+    render();
+    setInterval(render, 5000);
+  </script>
+</body></html>
