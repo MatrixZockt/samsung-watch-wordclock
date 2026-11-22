@@ -241,7 +241,7 @@ top of whatever is on the panel. That page is a **panel layer**: killing the app
 does not take it off, and once it is drawn only a reboot clears it — which is why
 the labels used to sit over the dial for the whole session.
 
-**Permanent fix — `tools/eng-clock-off.sh off` does all four parts:**
+**Permanent fix — one lever, `tools/eng-clock-off.sh off`:**
 
 ```sh
 # /etc/systemd/system is a symlink to /opt/etc/systemd/system (rw, survives a reboot)
@@ -249,16 +249,20 @@ ln -sf /dev/null /etc/systemd/system/atd-server.service
 ln -sf /dev/null /etc/systemd/system/atd-server-restart.path
 ln -sf /dev/null /etc/systemd/system/atd-server-restart.service
 systemctl daemon-reload && rm -f /run/.atd-server-restart
-# per-package Smack rules live on /opt too: drop the launcher's execute grant
-sed -i 's/ rwxat-/ rw-at-/' /opt/var/security-manager/rules/pkg_org.tizen.idle-clock-digital
-chmod 000 /opt/usr/apps/org.tizen.idle-clock-digital/data
 ```
 
-Verified across a reboot: `atd-server` never starts, `clocks_set_idle` stays on
-`com.samsung.watchface`, the engineering app cannot be launched (`launch failed`),
-and the repair timer logs **nothing** because there is nothing to repair. That also
-removes the boot flash — there is no page to clear. `tools/eng-clock-off.sh on`
-restores the unit files, the rule files and the data dir.
+Measured across reboots, one lever at a time — the table is the whole story:
+
+| levers in place at boot | result |
+|---|---|
+| none | provider flipped, page drawn, repair had to clean up |
+| Smack exec revoke + data dir closed | **still flipped and drew** (the app was launched anyway, just not through `app_launcher`) |
+| `atd-server` masked + both of those | clean: no flip, no page, repair silent |
+| `atd-server` masked only, exec grant and data dir restored | **clean: no flip, no page, repair silent** |
+
+So the mask is both necessary and sufficient; the Smack revoke and the data-dir chmod
+were cut. Verify a clean boot with: `atd=0`, `clocks_set_idle` still
+`com.samsung.watchface`, no engineering-clock process, and an empty repair log.
 
 **Live-session halves (both in `face-install.device.sh`, both still worth keeping):**
 
