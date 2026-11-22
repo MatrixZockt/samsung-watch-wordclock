@@ -156,9 +156,12 @@ Read it like this:
 | `ResourceLocator … mFilepath[.../watchface.xml]` | it resolved the face's XML — good |
 | `LoadWatchfaceResource … load resource from …` | it is loading that file |
 | `… filepath.empty[0]` | it could **not** resolve the face — wrong pkgid/slot |
-| `ShowPreview … previewPath[.../pkg.png]` | it fell back to the **static preview image** because the live face failed: expect a frozen or black dial |
-| `E/watchface-loader … OnAppTimeTick(789)` once per second | the face is failing every tick; almost always unreadable images |
+| `ShowPreview … previewPath[.../pkg.png]` right after loading | it fell back to the **static preview image** because the live face failed: expect a frozen or black dial |
 | `I/watchface-viewer … dummy mode!! ignored!!` | preview/dummy rendering, not your face |
+| `E/watchface-loader … OnAppTimeTick(789) >` (empty message, ~1/s) | **noise — ignore it.** It is logged by a healthy face too. Measured on this watch: a black, broken face and a perfectly rendering face both emit it, so it tells you nothing |
+
+Measure, do not guess: take a count, wait, take it again, and compare against
+the pixels. `grep -c` growing proves only that the loader is alive.
 
 Also useful: `grep -o "U06/[a-z_0-9]*\.png" /tmp/wf.log | sort -u | head` shows
 which images it actually asked for — if those paths do not exist on the watch,
@@ -189,8 +192,8 @@ Symptom first, because that is what you will have.
 
 ### 6.1 Black dial, files all present and hashes matching
 **Cause:** the XML's image prefix does not match the art directory of the slot
-(e.g. XML says `R01/…` while the art is bound at `U06`). Every image 404s, the
-loader logs a tick error every second and falls back to the preview.
+(e.g. XML says `R01/…` while the art is bound at `U06`). Every image 404s and
+the loader ends up on the preview fallback.
 **Fix:** rewrite the prefix during install (`s|R01/|U06/|g`), verify
 `stale_prefix=0`, then reload.
 
@@ -312,9 +315,11 @@ time before it ever touches hardware.
 - [ ] `cat /sys/class/backlight/*/brightness` is not 0
 - [ ] `stale_prefix=0`, `art_bind=1` from the installer
 - [ ] the installed XML's `clock-type` equals the selected `watchface_name`
-- [ ] `dlogutil` shows `load resource from …` and **no** per-second
-      `OnAppTimeTick` error
-- [ ] no `ShowPreview` fallback after the face loads (or you know why)
+- [ ] `dlogutil` shows `load resource from …/watchface.xml`
+- [ ] the log shows the loader reading **this slot's** image paths
+      (`grep -o "U06/[a-z_0-9]*\.png" /tmp/wf.log | sort -u`)
+- [ ] no `ShowPreview` fallback after that load (or you know why)
+- [ ] `filepath.empty` does **not** appear
 - [ ] `md5sum` on the device equals the local build
 - [ ] the loader process started after the last push
 - [ ] a photo shows the time you expect
