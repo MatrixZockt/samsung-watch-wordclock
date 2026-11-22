@@ -18,8 +18,12 @@ why this document exists.
 ## 1. TL;DR
 
 ```sh
-tools/watch-apply.sh          # after every watch reboot
+tools/watch-restore.sh        # after every watch reboot (finds the watch, relays sdb, re-applies)
+tools/watch-apply.sh          # when sdb is already connected
 ```
+
+There is no boot hook: `/` is read-only and `mount -o remount,rw /` fails with
+*is write-protected*, `/etc` included. The apply is the boot hook.
 
 It prints `art_bind=1 xml_ok=2 icon=<bytes>` and the selected face. If `sdb`
 dropped during boot, run it again.
@@ -255,7 +259,7 @@ by the engine:
 
 | constant | meaning |
 |---|---|
-| `KANJI_X = 98` | centre of the `改善` column |
+| `KANJI_X = 110` | centre of the `改善` column (tucked right; the hour word may pass slightly in front) |
 | `KANJI_Y = (147, 316)` | baselines of `改` / `善` (column centred on the dial) |
 | `KANJI_SIZE = 136` | largest column that fits the round dial |
 | `RIGHT = 314` | right edge of the text block |
@@ -271,5 +275,6 @@ is no "to the next hour" rollover case.
 Do not guess the size. `python3 tools/fit-kanji.py` renders candidate
 `(size, x)` pairs, rejects any whose ink leaves the dial's safe radius or runs
 into the hour word, and prints the constants to paste here. It reports 138 at
-x=100 as the limit; the face uses 136 at x=98 with a little margin.
+x=100 as the limit; the face uses 136 at x=110, which deliberately trades a
+little clearance to the hour word for a column that sits further right.
 `design/kanji-sizes.png` is the 108 / 118 / 136 comparison at equal scale.

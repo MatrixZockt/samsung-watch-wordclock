@@ -14,8 +14,13 @@ engine** — no rootfs writes, no dm-verity changes, nothing irreversible. A few
 ## Quick start
 
 ```sh
-tools/watch-apply.sh        # re-apply the face (needed after every reboot)
+tools/watch-restore.sh      # after a reboot: find the watch via the phone and re-apply
+tools/watch-apply.sh        # re-apply when sdb is already connected
 ```
+
+The watch's root filesystem is read-only and cannot be remounted, so nothing can
+be installed to run at boot: after a reboot the face falls back to the stock dial
+and one of the two commands above puts it back (~15 s).
 
 **Start here:** **[docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md)** — connecting,
 the engine's model, the install steps, how to read the watch's own logs to know
@@ -41,6 +46,7 @@ cp .env.example .env.local && $EDITOR .env.local
 | `wordclock/theme/gen.py` | the face generator — the single source of truth for layout |
 | `wordclock/theme/out/` | generated art: `bg.png`, `hour_00..11.png`, `mins_00..59.png`, `watchface.xml` |
 | `wordclock/design/` | mocks and photos of the face on the watch |
+| `tools/watch-restore.sh` | after a reboot: finds the watch via the phone, relays sdb, re-applies |
 | `tools/watch-apply.sh` | host side: pushes the installer and runs it |
 | `tools/face-install.device.sh` | the install itself, executed on the watch |
 | `docs/AGENT-PLAYBOOK.md` | the handover: connect, install, verify, debug, next face |

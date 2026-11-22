@@ -235,11 +235,49 @@ wake the watch by hand (tap it or raise your wrist) and re-check the log.
 ### 6.8 A debug page (AIRCOMMAND / PDA / BATT_LEVEL) covers the face
 **Cause:** combination firmware's `org.tizen.idle-clock-digital` overlay.
 **Fix (volatile):** `mount --bind /bin/true` over its binary, kill it. A reboot
-restores it.
+restores it. `tools/face-install.device.sh` now does this on every apply, and
+kills the process by PID — `pidof idle-clock-digital` returns nothing because
+the task name is truncated, so a `kill $(pidof …)` silently does nothing.
 
 ### 6.9 Anything at all, after a reboot
-Every bind, the vconf selection and the data-path XML are volatile. Run
-`tools/watch-apply.sh`. Files under `/opt` survive.
+Every bind and the data-path XML are volatile (the vconf selection survives).
+Run **`tools/watch-restore.sh`** — one command, no hotspot juggling: it finds the
+watch in the phone's neighbour table, relays sdb through `adb forward` + `nc`,
+and re-applies the face.
+
+There is no boot hook to install: `/` is `/dev/mapper/rootfs` mounted **ro**, and
+`mount -o remount,rw /` fails with *is write-protected* (dm-verity). `/etc` and
+`/usr/lib/systemd/system` are on that filesystem too, so no unit can be added;
+nothing writable is executed at boot.
+
+**The art does not need the bind any more.** The engine resolves image paths
+relative to `res/theme/<CODE>/`, and a relative traversal into the persistent
+tree works:
+
+```xml
+<image filepath="../../../../../../opt/usr/apps/com.samsung.watchface/shared/res/theme/WC/bg.png"/>
+```
+
+Verified on the device: with the bind unmounted and a marker image in a copy of
+the theme dir, the marker rendered — so the images come from `/opt`, which
+survives a reboot. An **absolute** `/opt/...` path is rejected (black face); the
+six-level traversal is the one that works. `tools/face-install.device.sh` emits
+that form now, and keeps the bind only as a fallback for anything else that
+reads `res/theme/U06`.
+
+### 6.10 The screen never sleeps, even with always-on off
+Check the charger before touching any setting:
+`cat /sys/class/power_supply/battery/status` → `Full`/`Charging` means the watch
+is on its dock, and a docked Gear S3 keeps the display on by design. Off the
+dock the normal screen timeout applies. `batt_status=Full` was the whole answer
+to the "gyro doesn't turn the screen off" report.
+
+### 6.11 The face loaded, but the panel shows the old frame
+`kill -KILL $(pidof w-home)` does not repaint the panel immediately: home and
+its loader need ~10 s to come back and the panel keeps the last frame until
+then, so a photo taken too early shows the previous screen (or the dead
+engineering page). Wait for `pidof watchface-loader` and about three more
+seconds before believing a photo.
 
 ---
 

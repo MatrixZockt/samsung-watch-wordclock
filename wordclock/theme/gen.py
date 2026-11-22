@@ -16,6 +16,7 @@ so there is no "to the next hour" rollover case.
 
 Usage: python3 gen.py [outdir]
 """
+import math
 import os
 import re
 import subprocess
@@ -28,7 +29,8 @@ FONT = "DejaVu Sans"
 KANJI_FONT = "Noto Serif CJK JP"
 
 RIGHT = 314              # text block right edge
-KANJI_X = 98            # centre of the stacked kanji column
+KANJI_X = 110           # centre of the stacked kanji column (tucked right;
+                       #  the hour word may pass slightly in front of it)
 KANJI_Y = (147, 316)     # baselines of 改 / 善 (column centred on the dial)
 KANJI_SIZE = 136         # see tools/fit-kanji.py: largest column that fits
 KANJI_INK = "#141414"    # behind the text, still readable
@@ -43,6 +45,153 @@ IT_STYLE = dict(size=14, track=7, word=9, y=116, ink="#8a8a8a")
 
 HOURS = ["TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE",
          "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN"]
+
+# --- spirit blossom petals -------------------------------------------------
+# The engine has no animation: it swaps a whole image when a clock value
+# changes. `second` is a valid source (stock faces use it), so 60 frames give
+# one frame per second. Petals drift a pixel or two per second, which reads as
+# a slow fall rather than a stutter, and they exist ONLY in the normal groups —
+# the ambient (always-on) groups never reference them, so AOD stays clean.
+PETAL_FRAMES = 300        # one animation loop, played by <image-set>
+PETAL_FPS = 10            # 100 ms per frame: real motion, not a slideshow
+PETAL_LOOP = PETAL_FRAMES / PETAL_FPS      # 30 s
+
+# Palettes follow real sakura colouring: a white throat, pink blush through
+# the belly, a deeper rim on the shadowed side.
+#            body       shadow
+PETAL_PALETTES = (
+    ("#edb0c6", "#bd7c94"),   # blush
+    ("#f2c3d4", "#cc8fa6"),   # pale
+    ("#df96b0", "#ad6680"),   # rose
+)
+PETAL_CREAM = "#fff1f6"   # white throat / centre vein
+
+# x0, y0, size, alpha, crossings per loop, sway px, sway cycles, phase,
+# tilt px/row, palette, white accent.
+# Two speed tiers keep the depth: far petals cross the dial once per loop
+# (~12 px/s), near ones twice (~25 px/s). Every motion completes a whole
+# number of cycles per loop, so frame 299 runs into frame 0 without a jump.
+PETALS = [
+    # far: 6-8 px, faint, one crossing
+    (30, 40, 7, 118, 1, 3, 3, 0.10, 0.3, 1, "tip"),
+    (150, 210, 6, 106, 1, 2, 4, 0.55, -0.4, 0, "vein"),
+    (262, 120, 8, 116, 1, 3, 3, 0.30, 0.4, 2, "rim"),
+    (330, 300, 7, 110, 1, 2, 5, 0.75, -0.3, 1, "base"),
+    (95, 165, 7, 108, 1, 3, 4, 0.20, 0.3, 0, "rim"),
+    # mid: 9-10 px, two crossings
+    (60, 270, 10, 148, 2, 4, 3, 0.00, 0.5, 2, "tip"),
+    (190, 60, 9, 140, 2, 4, 4, 0.45, -0.5, 1, "vein"),
+    (300, 200, 10, 146, 2, 5, 3, 0.65, 0.4, 0, "base"),
+    (120, 20, 9, 136, 2, 3, 5, 0.15, -0.4, 1, "tip"),
+    # near: 11-13 px, the largest, still only decoration
+    (15, 130, 12, 164, 2, 6, 3, 0.35, 0.6, 2, "rim"),
+    (205, 320, 13, 170, 2, 6, 4, 0.60, -0.7, 0, "vein"),
+    (345, 90, 11, 158, 2, 5, 3, 0.90, 0.5, 1, "tip"),
+]
+
+# Hand-drawn 10 x 12 petal, tip down: rounded throat at the top, widest through
+# the belly, then two lobes with a real cleft between them. Scaling this mask
+# keeps the silhouette right at every size; drawing it from width fractions
+# gave a pink brick with a nick in it. Petals run ~1.2 x taller than wide.
+PETAL_MASK = (
+    "....##....",
+    "...####...",
+    "..######..",
+    ".########.",
+    ".########.",
+    "##########",
+    "##########",
+    "##########",
+    ".########.",
+    ".########.",
+    ".###..###.",
+    ".##....##.",
+)
+PETAL_ASPECT = 1.2        # height / width, like a real sakura petal
+
+# White accents, in mask coordinates. Each petal gets one form, so a drift of
+# them reads as a mix of blossoms instead of one repeated sprite.
+PETAL_ACCENTS = {
+    "tip": lambda r, c: r == 11,
+    "vein": lambda r, c: 3 <= r <= 8 and c == 5,
+    "rim": lambda r, c: 3 <= r <= 8 and c == 1,
+    "base": lambda r, c: r <= 1 and 3 <= c <= 6,
+}
+
+
+def petal_sprite(x, y, size, alpha, tilt, palette, accent):
+    """One pixel petal: the mask above, a shadowed edge, one white accent.
+
+    Sampled nearest-neighbour, so every edge lands on a whole pixel and the
+    result stays crisp instead of turning into an anti-aliased grey smudge.
+    """
+    ink, edge = palette
+    op = alpha / 255.0
+    white = PETAL_ACCENTS[accent]
+    rows, cols = len(PETAL_MASK), len(PETAL_MASK[0])
+    w = max(4, size)
+    h = max(5, round(w * PETAL_ASPECT))
+    xi, yi = round(x), round(y)
+    out = []
+    for j in range(h):
+        sr = min(rows - 1, int(j * rows / h))
+        line = PETAL_MASK[sr]
+        # shear with height: the petal tilts as it flutters
+        bx = xi + round(tilt * (j / (h - 1) - 0.5) * 2)
+        # sample the whole row first, then emit merged runs of one colour
+        cells = []
+        for i in range(w):
+            sc = min(cols - 1, int(i * cols / w))
+            if line[sc] != "#":
+                cells.append(None)
+            elif white(sr, sc):
+                cells.append(PETAL_CREAM)
+            else:
+                cells.append(ink)
+        last = max((i for i, c in enumerate(cells) if c), default=-1)
+        if last >= 0:
+            cells[last] = edge          # shadowed trailing edge
+        i = 0
+        while i < w:
+            colour = cells[i]
+            if colour is None:
+                i += 1
+                continue
+            run = 1
+            while i + run < w and cells[i + run] == colour:
+                run += 1
+            out.append(f'<rect x="{bx + i}" y="{yi + j}" width="{run}" height="1" '
+                       f'fill="{colour}" fill-opacity="{op:.2f}" '
+                       f'shape-rendering="crispEdges"/>')
+            i += run
+    return "".join(out)
+
+
+def petal_layer(frame):
+    """One frame of drifting blossoms, as a 10 fps film strip.
+
+    The engine plays these with <image-set delay="100">, so this is real
+    motion, not one image per clock tick. Each petal falls at its own speed (a
+    whole number of crossings per loop), drifts left, sways and tilts; all
+    three motions complete a whole number of cycles per loop, so the last frame
+    runs straight into the first without a visible jump.
+    """
+    t = frame / PETAL_FPS
+    out = []
+    for (x0, y0, size, alpha, cycles, sway, sway_cycles, phase, tilt,
+         palette, accent) in PETALS:
+        span_y = SIZE + size
+        vy = cycles * span_y / PETAL_LOOP
+        y = (y0 + vy * t) % span_y - size
+        # wrap across the dial so petals keep arriving from the right and the
+        # whole screen stays covered instead of thinning into one column
+        span_x = SIZE + 2 * size
+        vx = span_x / PETAL_LOOP
+        theta = 2 * math.pi * (sway_cycles * t / PETAL_LOOP + phase)
+        x = (x0 - vx * t + sway * math.sin(theta)) % span_x - size
+        out.append(petal_sprite(x, y, size, alpha, tilt * math.cos(theta),
+                                PETAL_PALETTES[palette], accent))
+    return "".join(out)
 
 ONES = ["", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
         "NINE", "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN",
@@ -168,6 +317,13 @@ def main():
                     "#ffffff", MIN_STYLE["track"]),
                background=False)
 
+    # petal film strip: one image per animation frame, transparent overlay
+    for old in os.listdir(out):
+        if old.startswith("petals_") and old.endswith(".png"):
+            os.unlink(os.path.join(out, old))
+    for s in range(PETAL_FRAMES):
+        render("petals_%03d.png" % s, out, petal_layer(s), background=False)
+
     # picker preview: 10:10
     render("_preview.png", out,
            text(RIGHT, HOUR_STYLE["y"], HOURS[10], HOUR_STYLE["size"],
@@ -185,8 +341,25 @@ def main():
     hour_ranges = "\n".join(
         '\t\t\t\t\t<range start_value="%d" end_value="%d">%shour_%02d.png</range>'
         % (h, h + 1, PREFIX, h) for h in range(12))
+    # <image-set> is what the stock faces use for real animation: the engine
+    # plays these itself at `delay` ms per frame, independent of the 1 Hz clock
+    # tick. 300 x 100 ms = a 30 s loop.
+    petal_frames = "\n".join(
+        '\t\t\t\t\t<image filepath="%spetals_%03d.png"/>' % (PREFIX, s)
+        for s in range(PETAL_FRAMES))
 
-    def groups(attr):
+    # Petals are only in the normal layer. The ambient (always-on) call omits
+    # this group entirely, so nothing falls over the AOD screen.
+    petal_group = f'''\t\t<group name="petals" x="0" y="0" width="360" height="360">
+\t\t\t<part type="image" x="0" y="0" width="360" height="360">
+\t\t\t\t<image-set delay="{1000 // PETAL_FPS}" repeat="true" delay_repeat="0">
+{petal_frames}
+\t\t\t\t</image-set>
+\t\t\t</part>
+\t\t</group>
+'''
+
+    def groups(attr, petals=True):
         return f'''\t<groups{attr}>
 \t\t<group name="bg" x="0" y="0" width="360" height="360">
 \t\t\t<part type="image" x="0" y="0" width="360" height="360">
@@ -211,14 +384,14 @@ def main():
 \t\t\t\t</image>
 \t\t\t</part>
 \t\t</group>
-\t</groups>'''
+{petal_group if petals else ""}\t</groups>'''
 
     xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <watchface>
 \t<metadata key="clock-type" value="{FACE_ID}"/>
 \t<metadata key="preview_time" value="10:10:00"/>
 {groups("")}
-{groups(' type="ambient-fullcolor"')}
+{groups(' type="ambient-fullcolor"', petals=False)}
 </watchface>
 '''
     with open(os.path.join(out, "watchface.xml"), "w", encoding="utf-8") as fh:
