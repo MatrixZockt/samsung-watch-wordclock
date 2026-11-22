@@ -89,10 +89,12 @@ STATE=$?
 [ "$STATE" -eq 2 ] && exit 0                        # cannot read it yet: leave it alone
 [ "$STATE" -eq 0 ] && [ "$FORCE" -eq 0 ] && exit 0  # healthy: say nothing
 
-# The face itself is fine (loader drawing, our face selected) => only the idle
-# provider needs undoing. Anything else needs the full install.
+# Our face is still the selected one => the art on /opt is intact and a home
+# restart alone rebuilds the loader, so the quick path is enough even when the
+# loader is missing (it always is at boot: home has not drawn the face yet).
+# Only a lost selection needs the full install.
 PATH_MODE=full
-if [ "${LOADER:-0}" -gt 0 ] && [ "$SELECTED" = "$MINE" ]; then
+if [ "$SELECTED" = "$MINE" ]; then
   PATH_MODE=quick
 fi
 
