@@ -15,4 +15,5 @@ echo "sdb device: $DEV"
 sh tools/watch-apply.sh
 
 echo
-echo "watch: $(sdb shell 'cat /sys/class/backlight/*/brightness' 2>/dev/null | tr -d '\r') brightness, loader $(sdb shell 'pidof watchface-loader' 2>/dev/null | tr -d '\r')"
+# pidof answers nothing for the loader (the kernel truncates the task name), so ask ps.
+echo "watch: $(timeout 10 sdb shell 'cat /sys/class/backlight/*/brightness' 2>/dev/null | tr -d '\r') brightness, loader $(timeout 10 sdb shell 'ps -ef | grep -c "[w]atchface-loader"' 2>/dev/null | tr -d '\r' | tr -d ' ')"

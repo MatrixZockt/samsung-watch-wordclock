@@ -17,15 +17,28 @@ ADB="${ADB:-$(command -v adb 2>/dev/null || echo "$HOME/Android/Sdk/platform-too
 HOST_PORT="${WC_RELAY_PORT:-26102}"
 SDB_PORT=26101
 
-PHONE="$("$ADB" devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1; exit}')"
+PHONE="$(timeout 15 "$ADB" devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1; exit}')"
 [ -n "$PHONE" ] || { echo "no phone on adb" >&2; exit 1; }
-a() { "$ADB" -s "$PHONE" "$@"; }
+# Every call is bounded: an sdb/adb call against a watch that is mid-reboot can
+# block for minutes, and one blocked call used to hold the repair lock that long.
+a() { timeout 12 "$ADB" -s "$PHONE" "$@"; }
 
 # A session that is already authorised is worth more than a fresh one: reconnecting
 # throws it away and the watch may then demand a new Allow tap.
-DEV="$(sdb devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
-if [ -n "$DEV" ]; then
-  sdb -s "$DEV" shell true >/dev/null 2>&1 && { echo "$DEV"; exit 0; }
+# Root, not merely reachable. The transport reconnects to the same forward after a
+# watch reboot, so an existing session looks healthy while `sdb root on` has been
+# lost with the reboot — and then every vconftool/vconf write fails with
+# "Permission denied" and the repair quietly does nothing. Check it, don't assume.
+as_root() { [ "$(timeout 8 sdb -s "$1" shell 'id -u' 2>/dev/null | tr -d '\r') " = "0 " ]; }
+
+DEV="$(timeout 10 sdb devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
+if [ -n "$DEV" ] && timeout 8 sdb -s "$DEV" shell true >/dev/null 2>&1; then
+  if as_root "$DEV"; then
+    echo "$DEV"; exit 0
+  fi
+  timeout 10 sdb -s "$DEV" root on >/dev/null 2>&1
+  sleep 1
+  as_root "$DEV" && { echo "$DEV"; exit 0; }
 fi
 
 # The watch is a hotspot client, so it is in the phone's neighbour table.
@@ -43,7 +56,7 @@ sleep 1
 # after a watch reboot adb also keeps the dead one, so clear them before adding.
 a forward --remove-all >/dev/null 2>&1
 a forward "tcp:$HOST_PORT" "tcp:$SDB_PORT" >/dev/null
-sdb kill-server >/dev/null 2>&1
+timeout 10 sdb kill-server >/dev/null 2>&1
 sleep 1
 
 # A stale sdb server keeps the old relay's socket and answers "offline" even
@@ -53,13 +66,15 @@ sleep 1
 DEV=""
 try=1
 while [ "$try" -le 5 ] && [ -z "$DEV" ]; do
-  [ "$try" -eq 3 ] && sdb kill-server >/dev/null 2>&1 && sleep 2
-  sdb connect "127.0.0.1:$HOST_PORT" >/dev/null 2>&1
+  [ "$try" -eq 3 ] && timeout 10 sdb kill-server >/dev/null 2>&1 && sleep 2
+  timeout 15 sdb connect "127.0.0.1:$HOST_PORT" >/dev/null 2>&1
   sleep 3
-  DEV="$(sdb devices 2>/dev/null | awk -v d="127.0.0.1:$HOST_PORT" '$1 == d && $2 == "device" {print $1; exit}')"
-  [ -n "$DEV" ] || { [ "$try" -ge 3 ] && { sdb disconnect "127.0.0.1:$HOST_PORT" >/dev/null 2>&1; a shell "pkill -f 'nc -L -p $SDB_PORT' 2>/dev/null; true" >/dev/null 2>&1; a shell "nohup nc -L -p $SDB_PORT -s 127.0.0.1 nc -n $WATCH_IP $SDB_PORT >/dev/null 2>&1 &" >/dev/null 2>&1; sleep 1; }; }
+  DEV="$(timeout 10 sdb devices 2>/dev/null | awk -v d="127.0.0.1:$HOST_PORT" '$1 == d && $2 == "device" {print $1; exit}')"
+  [ -n "$DEV" ] || { [ "$try" -ge 3 ] && { timeout 10 sdb disconnect "127.0.0.1:$HOST_PORT" >/dev/null 2>&1; a shell "pkill -f 'nc -L -p $SDB_PORT' 2>/dev/null; true" >/dev/null 2>&1; a shell "nohup nc -L -p $SDB_PORT -s 127.0.0.1 nc -n $WATCH_IP $SDB_PORT >/dev/null 2>&1 &" >/dev/null 2>&1; sleep 1; }; }
   try=$((try + 1))
 done
 [ -n "$DEV" ] || { echo "sdb could not get a session through the relay" >&2; exit 1; }
-sdb -s "$DEV" root on >/dev/null 2>&1
+timeout 10 sdb -s "$DEV" root on >/dev/null 2>&1
+sleep 1
+as_root "$DEV" || { echo "watch reachable but sdb root is not available" >&2; exit 1; }
 echo "$DEV"

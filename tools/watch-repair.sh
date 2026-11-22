@@ -41,11 +41,24 @@ fi
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 
 DEV=""
+# A session that is reachable but not root is useless here: every vconf write is
+# refused and the values read back as error text. That is exactly what happens when
+# the sdb transport reconnects by itself after a watch reboot, so insist on uid 0.
 connect() {
-  DEV="$(sh tools/watch-relay.sh 2>/dev/null)" || DEV=""
-  [ -n "$DEV" ] || return 1
+  i=0
+  while [ "$i" -lt 2 ]; do
+    DEV="$(sh tools/watch-relay.sh 2>/dev/null)" || DEV=""
+    if [ -n "$DEV" ] && [ "$(state 'id -u')" = "0" ]; then
+      return 0
+    fi
+    i=$((i + 1))
+    sleep 2
+  done
+  return 1
 }
-state() { sdb -s "$DEV" shell "$1" 2>/dev/null | tr -d '\r'; }
+# bounded: a shell call against a watch that is mid-reboot can hang for minutes,
+# and one hung call used to hold the repair lock until the next reboot
+state() { timeout 12 sdb -s "$DEV" shell "$1" 2>/dev/null | tr -d '\r'; }
 # vconf sometimes answers with its own error banner ("Server is not running"); that
 # must never be read as a value, or the health check flaps and repairs in a loop.
 vget() {
@@ -61,14 +74,20 @@ probe() {
   SELECTED="$(vget file/private/com.samsung.watchface/watchface_name)"
   IDLE_PROVIDER="$(vget db/wms/clocks_set_idle)"
   UPTIME="$(state 'cut -d. -f1 /proc/uptime')"
+  # 2 = could not read the watch at all (booting, session gone, not root yet). That
+  # is not "unhealthy": repairing then is what fired a pointless full reinstall in
+  # the middle of a boot and made the whole thing look like a loop.
+  case "${UPTIME:-}" in ''|*[!0-9]*) return 2 ;; esac
+  case "$SELECTED$IDLE_PROVIDER" in *Permission*|*Server*) return 2 ;; esac
   [ "${LOADER:-0}" -gt 0 ] && [ "$SELECTED" = "$MINE" ] && [ "$IDLE_PROVIDER" = "$PROVIDER" ]
 }
 
 connect || exit 0                                   # no phone / no watch: nothing to do
 
-if [ "$FORCE" -eq 0 ] && probe; then
-  exit 0                                            # healthy: say nothing
-fi
+probe
+STATE=$?
+[ "$STATE" -eq 2 ] && exit 0                        # cannot read it yet: leave it alone
+[ "$STATE" -eq 0 ] && [ "$FORCE" -eq 0 ] && exit 0  # healthy: say nothing
 
 # The face itself is fine (loader drawing, our face selected) => only the idle
 # provider needs undoing. Anything else needs the full install.
@@ -80,7 +99,7 @@ fi
 say "repairing ($PATH_MODE): loader=${LOADER:-none} eng_clock=${ENG_CLOCK:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown} uptime=${UPTIME:-?}s"
 
 quick() {
-  sdb -s "$DEV" push tools/face-quick.device.sh /opt/usr/media/face-quick.sh >/dev/null 2>&1 || return 1
+  timeout 20 sdb -s "$DEV" push tools/face-quick.device.sh /opt/usr/media/face-quick.sh >/dev/null 2>&1 || return 1
   state 'chsmack -a User::Shell /opt/usr/media/face-quick.sh 2>/dev/null; sh /opt/usr/media/face-quick.sh'
   return 0
 }
@@ -93,11 +112,14 @@ while [ "$attempt" -le 3 ]; do
     sh tools/watch-restore.sh >>"$LOG" 2>&1 || say "attempt $attempt: apply failed"
   fi
 
-  sleep 2
-  if connect && probe; then
-    say "repaired (attempt $attempt, $PATH_MODE)"
-    exit 0
-  fi
+      sleep 2
+    if connect; then
+      probe
+      if [ $? -eq 0 ]; then
+        say "repaired (attempt $attempt, $PATH_MODE)"
+        exit 0
+      fi
+    fi
   say "attempt $attempt ($PATH_MODE): loader=${LOADER:-0} eng_clock=${ENG_CLOCK:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown}"
 
   # a quick fix that did not stick means something more than the provider is wrong

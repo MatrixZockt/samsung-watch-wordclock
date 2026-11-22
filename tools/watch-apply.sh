@@ -25,9 +25,7 @@ IP="${IP%:26101}"
 [ -n "$IP" ] || IP="${WATCH_IP:-$(cat .watch-ip 2>/dev/null)}"
 [ -n "$IP" ] || { echo "no watch: run tools/watch-connect.sh first, or set WATCH_IP" >&2; exit 1; }
 
-sdb connect "$IP:26101" >/dev/null 2>&1 || true
-sdb root on >/dev/null 2>&1 || true
-
-# sdb shell has a short command-length limit, so the real work is a pushed file
-sdb push tools/face-install.device.sh "$DEV" >/dev/null
-sdb shell "chsmack -a User::Shell $DEV 2>/dev/null; sh $DEV"
+# sdb shell has a short command-length limit, so the real work is a pushed file.
+# Every call is bounded: mid-reboot these can otherwise hang for minutes.
+timeout 20 sdb push tools/face-install.device.sh "$DEV" >/dev/null || exit 1
+timeout 120 sdb shell "chsmack -a User::Shell $DEV 2>/dev/null; sh $DEV"

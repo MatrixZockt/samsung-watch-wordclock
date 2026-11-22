@@ -25,6 +25,8 @@ Description=Repair the Gear S3 word clock face after a watch reboot
 
 [Service]
 Type=oneshot
+# Safety net: a repair that somehow wedges must not hold the lock for minutes.
+TimeoutStartSec=120
 WorkingDirectory=$ROOT
 ExecStart=/bin/sh "$HERE/watch-repair.sh"
 EOF
