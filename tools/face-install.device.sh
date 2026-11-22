@@ -74,25 +74,63 @@ chsmack -a "$SHARED" "$R" 2>/dev/null
 vconftool set -f -t string file/private/com.samsung.watchface/watchface_name "$U6" >/dev/null 2>&1
 vconftool set -f -t string db/setting/timezone "+1:00" >/dev/null 2>&1
 
-# Combination firmware paints an engineering page (AIRCOMMAND / PDA / BATT_LEVEL)
-# over the face from org.tizen.idle-clock-digital and restarts it when killed, so
-# bind /bin/true over its binary (volatile, per boot).
+# The combination firmware's engineering page (AIRCOMMAND / PDA / BATT_LEVEL) is
+# drawn by org.tizen.idle-clock-digital, which w-home runs as its idle/AOD clock.
+# Two things are needed, and only together:
+#   1. point the idle clock provider at the watch face, or the engineering app is
+#      what the screen falls back to (and killing it leaves a dead black screen);
+#   2. bind /bin/true over that app's binary so a relaunch can never paint the
+#      page again — the page is a stale layer that survives killing the process,
+#      so the only clean state is one where it never drew.
+vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface >/dev/null 2>&1
+vconftool set -f -t int memory/idle-screen/is_idle_screen_launched 0 >/dev/null 2>&1
 if ! mountpoint -q /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital; then
   mount --bind /bin/true /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital 2>/dev/null
 fi
-for p in $(ps -ef | grep idle-clock-digital | grep -v grep | awk '{print $2}'); do
+for p in $(ps -ef | grep "org.tizen.idle-clock-digital/bin" | grep -v grep | awk '{print $2}'); do
   kill -KILL "$p" 2>/dev/null
 done
 
 # A journal left by a hard kill makes watchface-service fail every 10 s.
 rm -f /opt/dbspace/.clock_list_order.db-journal
 
-kill -KILL $(pidof watchface-loader) 2>/dev/null
-kill -KILL $(pidof w-home) 2>/dev/null
 # Home and its loader take ~10 s to come back; the panel keeps the last frame
-# until then, which looks exactly like a face that failed to load.
-i=0
-while [ "$i" -lt 20 ] && [ -z "$(pidof watchface-loader)" ]; do sleep 1; i=$((i + 1)); done
+# until then, which looks exactly like a face that failed to load. The reload is
+# retried because it races the idle clock: if that app still owns the clock
+# window when home restarts, home lands on its dashboard page and never creates
+# the watchface page (so no loader, black panel, stock dial).
+# NB: never test the loader with `pidof watchface-loader` — the kernel truncates the
+# task name to 15 chars, so pidof answers nothing even while it is running and the
+# old loop declared success with a stock face on screen.
+loader_running() { ps -ef 2>/dev/null | grep -q '[w]atchface-loader/bin\|[w]atchface-loader'; }
+selected_is_ours() {
+  vconftool get -f -t string file/private/com.samsung.watchface/watchface_name 2>/dev/null \
+    | grep -q "$U6"
+}
+
+# Always reload at least once, even when everything already looks healthy: the
+# engineering page is a stale layer, and only a full w-home restart with the
+# engineering app neutered gets it off the panel.
+ATTEMPT=0
+while :; do
+  ATTEMPT=$((ATTEMPT + 1))
+  vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface >/dev/null 2>&1
+  if ! mountpoint -q /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital; then
+    mount --bind /bin/true /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital 2>/dev/null
+  fi
+  for p in $(ps -ef | grep "org.tizen.idle-clock-digital/bin" | grep -v grep | awk '{print $2}'); do
+    kill -KILL "$p" 2>/dev/null
+  done
+  kill -KILL $(pidof watchface-loader) 2>/dev/null
+  kill -KILL $(pidof w-home) 2>/dev/null
+  i=0
+  while [ "$i" -lt 20 ] && ! loader_running; do sleep 1; i=$((i + 1)); done
+  sleep 5   # the engine silently reverts the selection to a stock face if the
+            # face cannot be built, so give it a moment before checking
+  loader_running && selected_is_ours && break
+  [ "$ATTEMPT" -ge 3 ] && break
+  sleep 4
+done
 sleep 3
 
 # art_bind is belt-and-braces now (the XML points at /opt directly); xml_imgs

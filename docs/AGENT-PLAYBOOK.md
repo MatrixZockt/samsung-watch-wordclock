@@ -233,17 +233,44 @@ nothing you can send over `sdb` reliably wakes it. Check 5.1; if brightness is 0
 wake the watch by hand (tap it or raise your wrist) and re-check the log.
 
 ### 6.8 A debug page (AIRCOMMAND / PDA / BATT_LEVEL) covers the face
-**Cause:** combination firmware's `org.tizen.idle-clock-digital` overlay.
-**Fix (volatile):** `mount --bind /bin/true` over its binary, kill it. A reboot
-restores it. `tools/face-install.device.sh` now does this on every apply, and
-kills the process by PID — `pidof idle-clock-digital` returns nothing because
-the task name is truncated, so a `kill $(pidof …)` silently does nothing.
+**Cause:** `org.tizen.idle-clock-digital`, which `w-home` runs as its **idle/AOD
+clock**. Found via
+`vconftool get -r -f db | grep -i clock` → `db/wms/clocks_set_idle`.
+
+**Fix needs both halves (both volatile, both in `face-install.device.sh`):**
+
+```sh
+vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface
+mount --bind /bin/true /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital
+```
+
+Killing the app alone is not enough and is actively harmful: the page is a
+**stale panel layer** that survives the process (it survived `fg0` blank, a
+backlight cycle, and a `display-manager` restart), and with the provider still
+pointing at the neutered app, screen-off leaves a black watch that no tap, turn
+or button wakes. Point the provider at the face *first*, then the app is only
+noise. Kill by PID — `pidof idle-clock-digital` returns nothing because the task
+name is truncated.
+
+The layer clears only on a full `w-home` restart with the app neutered, so the
+installer **always** reloads at least once, even when the face already looks
+healthy.
 
 ### 6.9 Anything at all, after a reboot
-Every bind and the data-path XML are volatile (the vconf selection survives).
-Run **`tools/watch-restore.sh`** — one command, no hotspot juggling: it finds the
+Every bind is volatile and the firmware rewrites `db/wms/clocks_set_idle` back to
+the engineering clock at boot, so a cold boot shows the stock dial and the debug
+page (the vconf face selection does survive). Run
+**`tools/watch-restore.sh`** — one command, no hotspot juggling: it finds the
 watch in the phone's neighbour table, relays sdb through `adb forward` + `nc`,
 and re-applies the face.
+
+**Automatic:** `tools/watch-repair-timer.sh install` adds a user-systemd timer
+(`~/.config/systemd/user/watch-face-repair.timer`) that runs
+`tools/watch-repair.sh` every 2 minutes. That script does nothing unless the
+watch is reachable and unhealthy (no loader, wrong face selected, or the
+engineering idle clock back), retries the apply up to 3 times and only reports
+success once the state checks pass. It needs the phone plugged into this PC —
+with the phone away, nothing repairs itself.
 
 There is no boot hook to install: `/` is `/dev/mapper/rootfs` mounted **ro**, and
 `mount -o remount,rw /` fails with *is write-protected* (dm-verity). `/etc` and

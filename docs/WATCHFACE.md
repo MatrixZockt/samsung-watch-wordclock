@@ -129,14 +129,24 @@ runs. That is why the work is split: `tools/watch-apply.sh` pushes
 anything longer than a couple of commands.
 
 ### 3.6 The eng idle clock covers everything
-This is combination firmware: `org.tizen.idle-clock-digital` paints a debug page
-(AIRCOMMAND / PDA / BATT_LEVEL) over the home screen and relaunches instantly
-when killed. Neutralise it with a volatile bind:
+`org.tizen.idle-clock-digital` is what `w-home` runs as its idle/AOD clock, and
+it paints a debug page (AIRCOMMAND / PDA / BATT_LEVEL) over everything. Both
+halves below are needed:
 
 ```sh
+vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface
 mount --bind /bin/true /usr/apps/org.tizen.idle-clock-digital/bin/idle-clock-digital
-kill -KILL $(pidof idle-clock-digital)
+kill -KILL $(pidof idle-clock-digital)   # by PID; pidof on the name returns nothing
 ```
+
+Killing it without moving the provider is what produces the black, unwakeable
+screen: `w-home` asks for the (neutered) engineering clock on screen-off and
+nothing draws. The page is also a stale panel layer that outlives the process, so
+the installer always restarts `w-home` once to clear it — brightness, `fb0`
+blank and a `display-manager` restart all leave it in place.
+
+`db/wms/clocks_set_idle` is reset by the firmware on every boot; re-running the
+install (or the repair timer) puts it back.
 
 ### 3.7 The face only redraws when home restarts
 `kill -KILL $(pidof w-home)` is the reload button: it respawns and re-creates
