@@ -1,7 +1,7 @@
 #!/bin/sh
 # Keep the face coming back by itself after a watch reboot.
 #
-#   tools/watch-repair-timer.sh install   # every 2 minutes, user-level, no sudo
+#   tools/watch-repair-timer.sh install   # every 10 s, user-level, no sudo
 #   tools/watch-repair-timer.sh status
 #   tools/watch-repair-timer.sh remove
 #
@@ -30,14 +30,19 @@ ExecStart=/bin/sh "$HERE/watch-repair.sh"
 EOF
   cat > "$TIMER" <<EOF
 [Unit]
-Description=Check the Gear S3 word clock face every two minutes
+Description=Check the Gear S3 word clock face every 10 seconds
 
 [Timer]
-OnBootSec=30
+OnBootSec=8
 # OnUnitInactiveSec keeps ticking whether or not this service has ever run in
 # this boot (OnUnitActiveSec alone leaves "Trigger: n/a" and never fires).
-OnUnitInactiveSec=120
-AccuracySec=15s
+#
+# 10 s, not minutes: the tick is what catches a watch that just booted, and the
+# gap between the firmware showing its engineering page and the face coming back
+# is exactly one tick. The script itself exits in well under a second when the
+# face is healthy, so the cost of polling this often is a single sdb round trip.
+OnUnitInactiveSec=10
+AccuracySec=1s
 Unit=watch-face-repair.service
 
 [Install]

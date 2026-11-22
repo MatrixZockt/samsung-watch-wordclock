@@ -108,6 +108,12 @@ selected_is_ours() {
     | grep -q "$U6"
 }
 
+# Right after a boot w-home may not exist yet: killing "it" is then a no-op, no
+# loader is ever created and the fresh w-home rewrites the idle provider behind us.
+# Waiting for it here is what turns a failed first attempt into a working one.
+w=0
+while [ "$w" -lt 40 ] && [ -z "$(pidof w-home)" ]; do sleep 1; w=$((w + 1)); done
+
 # Always reload at least once, even when everything already looks healthy: the
 # engineering page is a stale layer, and only a full w-home restart with the
 # engineering app neutered gets it off the panel.
@@ -125,13 +131,21 @@ while :; do
   kill -KILL $(pidof w-home) 2>/dev/null
   i=0
   while [ "$i" -lt 20 ] && ! loader_running; do sleep 1; i=$((i + 1)); done
-  sleep 5   # the engine silently reverts the selection to a stock face if the
+  sleep 3   # the engine silently reverts the selection to a stock face if the
             # face cannot be built, so give it a moment before checking
   loader_running && selected_is_ours && break
   [ "$ATTEMPT" -ge 3 ] && break
-  sleep 4
+  sleep 3
 done
-sleep 3
+
+# Last word on the idle provider: the w-home that comes back during the reload
+# above re-writes it to the engineering clock a second or two later, and that flip
+# costs a whole second apply. Setting it after home has settled stops the flip.
+vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface >/dev/null 2>&1
+for p in $(ps -ef | grep "org.tizen.idle-clock-digital/bin" | grep -v grep | awk '{print $2}'); do
+  kill -KILL "$p" 2>/dev/null
+done
+sleep 2
 
 # art_bind is belt-and-braces now (the XML points at /opt directly); xml_imgs
 # counts the traversal references, which is what actually has to be right.
