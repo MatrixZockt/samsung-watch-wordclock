@@ -75,8 +75,9 @@ probe() {
   case "$SELECTED$IDLE_PROVIDER" in *Permission*|*Server*) return 2 ;; esac
 
   if [ "$SELECTED" = "$MINE" ]; then
-    # ours: fine only when it is drawing and the idle clock is the face too
-    [ "${LOADER:-0}" -gt 0 ] && [ "$IDLE_PROVIDER" = "$PROVIDER" ]
+    # ours: fine only when it is drawing, the idle clock is the face, and the
+    # engineering clock is not alive to repaint its page over it
+    [ "${LOADER:-0}" -gt 0 ] && [ "$IDLE_PROVIDER" = "$PROVIDER" ] && [ "${ENG_CLOCK:-0}" -eq 0 ]
     return $?
   fi
   # someone else's face is selected: leave it alone unless the engineering clock
