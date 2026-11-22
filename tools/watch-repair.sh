@@ -4,17 +4,17 @@
 #   tools/watch-repair.sh          # act only if the face is actually missing
 #   tools/watch-repair.sh --force  # re-apply unconditionally
 #
-# Made for a timer that ticks every 10 seconds: it does a handful of cheap sdb
+# Made for a timer that ticks every few seconds: it does a handful of cheap sdb
 # reads and exits in under a second when the face is fine, and it does nothing at
 # all when the phone is not plugged into this machine.
 #
-# Why this exists: the watch's root filesystem is read-only and cannot be
-# remounted, so no boot hook can be installed. A cold boot shows the stock dial,
-# and the firmware rewrites the idle clock provider back to its engineering clock,
-# so the PDA/BATT_LEVEL page comes back with it. Everything the face needs lives on
-# /opt (which survives), so a repair is just an apply. No hold window is needed
-# here: if the firmware flips something back a second after an apply, the next tick
-# ten seconds later fixes it.
+# Two different jobs, because they cost very different amounts:
+#   * quick — the face is fine, the firmware just rewrote the idle clock provider
+#     so home puts the engineering page on top. Undone in about 5 s by
+#     face-quick.device.sh (provider, neuter, one home restart).
+#   * full  — art or selection actually missing: the ~20 s reinstall.
+# A boot is nearly always the quick case, and the length of that quick case is the
+# ugly flash you see after a reboot.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -28,8 +28,8 @@ FORCE=0
 MINE="com.samsung.watchface-galileo-u6"
 PROVIDER="com.samsung.watchface"
 
-# One repair at a time: the timer ticks every 10 s and a repair takes ~20 s, so a
-# manual run must not stack on top of the timer's.
+# One repair at a time: the timer ticks every few seconds and a full apply takes
+# ~20 s, so a manual run must not stack on top of the timer's.
 LOCK=tmp/watch-repair.lock
 if ! mkdir "$LOCK" 2>/dev/null; then
   if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
@@ -46,7 +46,13 @@ connect() {
   [ -n "$DEV" ] || return 1
 }
 state() { sdb -s "$DEV" shell "$1" 2>/dev/null | tr -d '\r'; }
-vget() { state "vconftool get -f -t string $1" | sed -e 's/.*value = //' -e 's/ (.*//'; }
+# vconf sometimes answers with its own error banner ("Server is not running"); that
+# must never be read as a value, or the health check flaps and repairs in a loop.
+vget() {
+  state "vconftool get -f -t string $1" \
+    | grep -v 'Server is not running' \
+    | sed -e 's/.*value = //' -e 's/ (.*//' -e 's/[[:space:]]*$//'
+}
 
 # pidof cannot see the loader (the kernel truncates the task name), so ask ps.
 probe() {
@@ -64,26 +70,41 @@ if [ "$FORCE" -eq 0 ] && probe; then
   exit 0                                            # healthy: say nothing
 fi
 
-say "repairing: loader=${LOADER:-none} eng_clock=${ENG_CLOCK:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown} uptime=${UPTIME:-?}s"
+# The face itself is fine (loader drawing, our face selected) => only the idle
+# provider needs undoing. Anything else needs the full install.
+PATH_MODE=full
+if [ "${LOADER:-0}" -gt 0 ] && [ "$SELECTED" = "$MINE" ]; then
+  PATH_MODE=quick
+fi
 
-# Right after a boot the engine can still fail to build the face and then quietly
-# stores a stock face as the selection again, so an apply only counts once the next
-# probe still sees our face.
+say "repairing ($PATH_MODE): loader=${LOADER:-none} eng_clock=${ENG_CLOCK:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown} uptime=${UPTIME:-?}s"
+
+quick() {
+  sdb -s "$DEV" push tools/face-quick.device.sh /opt/usr/media/face-quick.sh >/dev/null 2>&1 || return 1
+  state 'chsmack -a User::Shell /opt/usr/media/face-quick.sh 2>/dev/null; sh /opt/usr/media/face-quick.sh'
+  return 0
+}
+
 attempt=1
 while [ "$attempt" -le 3 ]; do
-  if ! sh tools/watch-restore.sh >>"$LOG" 2>&1; then
-    say "attempt $attempt: apply failed"
+  if [ "$PATH_MODE" = quick ]; then
+    quick >>"$LOG" 2>&1 || say "attempt $attempt: push failed"
   else
-    sleep 3
-    if connect && probe; then
-      say "repaired (attempt $attempt)"
-      exit 0
-    fi
-    say "attempt $attempt: loader=${LOADER:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown}, retrying"
+    sh tools/watch-restore.sh >>"$LOG" 2>&1 || say "attempt $attempt: apply failed"
   fi
+
+  sleep 2
+  if connect && probe; then
+    say "repaired (attempt $attempt, $PATH_MODE)"
+    exit 0
+  fi
+  say "attempt $attempt ($PATH_MODE): loader=${LOADER:-0} eng_clock=${ENG_CLOCK:-0} idle_provider=${IDLE_PROVIDER:-unknown} selected=${SELECTED:-unknown}"
+
+  # a quick fix that did not stick means something more than the provider is wrong
+  PATH_MODE=full
   attempt=$((attempt + 1))
   [ "$attempt" -le 3 ] || break
-  sleep 3
+  sleep 2
   connect || exit 0
 done
 

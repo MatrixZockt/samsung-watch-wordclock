@@ -30,18 +30,18 @@ ExecStart=/bin/sh "$HERE/watch-repair.sh"
 EOF
   cat > "$TIMER" <<EOF
 [Unit]
-Description=Check the Gear S3 word clock face every 10 seconds
+Description=Check the Gear S3 word clock face every 5 seconds
 
 [Timer]
 OnBootSec=8
 # OnUnitInactiveSec keeps ticking whether or not this service has ever run in
 # this boot (OnUnitActiveSec alone leaves "Trigger: n/a" and never fires).
 #
-# 10 s, not minutes: the tick is what catches a watch that just booted, and the
-# gap between the firmware showing its engineering page and the face coming back
-# is exactly one tick. The script itself exits in well under a second when the
+# Seconds, not minutes: the tick catches a watch that just booted, and the gap
+# between the firmware putting its engineering page on screen and the repair
+# starting is exactly one tick. The script exits in well under a second when the
 # face is healthy, so the cost of polling this often is a single sdb round trip.
-OnUnitInactiveSec=10
+OnUnitInactiveSec=5
 AccuracySec=1s
 Unit=watch-face-repair.service
 
