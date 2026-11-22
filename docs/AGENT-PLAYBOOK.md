@@ -233,11 +233,34 @@ nothing you can send over `sdb` reliably wakes it. Check 5.1; if brightness is 0
 wake the watch by hand (tap it or raise your wrist) and re-check the log.
 
 ### 6.8 A debug page (AIRCOMMAND / PDA / BATT_LEVEL) covers the face
-**Cause:** `org.tizen.idle-clock-digital`, which `w-home` runs as its **idle/AOD
-clock**. Found via
-`vconftool get -r -f db | grep -i clock` → `db/wms/clocks_set_idle`.
+**Cause, fully traced:** `/usr/bin/atd-server`, the combination firmware's **factory
+test daemon**. At every boot it puts the engineering clock into the idle slot
+(`vconftool set db/wms/clocks_set_idle org.tizen.idle-clock-digital`, on the `/wms`
+db) and starts `org.tizen.idle-clock-digital`, whose yellow/blue PDA page lands on
+top of whatever is on the panel. That page is a **panel layer**: killing the app
+does not take it off, and once it is drawn only a reboot clears it — which is why
+the labels used to sit over the dial for the whole session.
 
-**Fix needs both halves (both volatile, both in `face-install.device.sh`):**
+**Permanent fix — `tools/eng-clock-off.sh off` does all four parts:**
+
+```sh
+# /etc/systemd/system is a symlink to /opt/etc/systemd/system (rw, survives a reboot)
+ln -sf /dev/null /etc/systemd/system/atd-server.service
+ln -sf /dev/null /etc/systemd/system/atd-server-restart.path
+ln -sf /dev/null /etc/systemd/system/atd-server-restart.service
+systemctl daemon-reload && rm -f /run/.atd-server-restart
+# per-package Smack rules live on /opt too: drop the launcher's execute grant
+sed -i 's/ rwxat-/ rw-at-/' /opt/var/security-manager/rules/pkg_org.tizen.idle-clock-digital
+chmod 000 /opt/usr/apps/org.tizen.idle-clock-digital/data
+```
+
+Verified across a reboot: `atd-server` never starts, `clocks_set_idle` stays on
+`com.samsung.watchface`, the engineering app cannot be launched (`launch failed`),
+and the repair timer logs **nothing** because there is nothing to repair. That also
+removes the boot flash — there is no page to clear. `tools/eng-clock-off.sh on`
+restores the unit files, the rule files and the data dir.
+
+**Live-session halves (both in `face-install.device.sh`, both still worth keeping):**
 
 ```sh
 vconftool set -f -t string db/wms/clocks_set_idle com.samsung.watchface
@@ -291,10 +314,12 @@ Measured on the device: a boot-shaped state (loader not drawing, provider flippe
 is repaired in 9–12 s, and a healthy one exits in under a second. An unreachable or
 not-yet-root watch is left alone rather than "repaired".
 
-There is no boot hook to install: `/` is `/dev/mapper/rootfs` mounted **ro**, and
-`mount -o remount,rw /` fails with *is write-protected* (dm-verity). `/etc` and
-`/usr/lib/systemd/system` are on that filesystem too, so no unit can be added;
-nothing writable is executed at boot.
+There is no way to *modify* the rootfs: `/` is `/dev/mapper/rootfs` mounted **ro**,
+`mount -o remount,rw /` fails with *is write-protected* (dm-verity), and
+`/usr/lib/systemd/system` is on it. But `/etc/systemd/system` is a **symlink to
+`/opt/etc/systemd/system`** on the rw `/opt` partition, so a unit *can* be added or
+masked persistently — that is how `atd-server` is disabled. Do not repeat the old
+"nothing writable runs at boot" claim; check `/etc/systemd/system` first.
 
 **The art does not need the bind any more.** The engine resolves image paths
 relative to `res/theme/<CODE>/`, and a relative traversal into the persistent
