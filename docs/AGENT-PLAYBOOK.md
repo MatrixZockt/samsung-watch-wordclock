@@ -266,11 +266,18 @@ and re-applies the face.
 
 **Automatic:** `tools/watch-repair-timer.sh install` adds a user-systemd timer
 (`~/.config/systemd/user/watch-face-repair.timer`) that runs
-`tools/watch-repair.sh` every 2 minutes. That script does nothing unless the
-watch is reachable and unhealthy (no loader, wrong face selected, or the
-engineering idle clock back), retries the apply up to 3 times and only reports
-success once the state checks pass. It needs the phone plugged into this PC —
-with the phone away, nothing repairs itself.
+`tools/watch-repair.sh` **every 10 seconds** — that tick is what makes the gap
+between a boot and the face coming back one apply (~20 s) instead of minutes. The
+script exits in under a second when the face is healthy, takes a lock so a manual
+run cannot stack on the timer's, does nothing unless the watch is reachable and
+unhealthy (no loader, wrong face selected, or the engineering idle clock back),
+retries the apply up to 3 times and only reports success once the state checks
+pass. It needs the phone plugged into this PC — with the phone away, nothing
+repairs itself.
+
+Measured on the device: reboot at 19:15:51, first tick saw the watch at
+`uptime=45s`, single apply, face drawing at 19:16:53 (~60 s end to end, of which
+~30 s is the watch booting and ~18 s the apply).
 
 There is no boot hook to install: `/` is `/dev/mapper/rootfs` mounted **ro**, and
 `mount -o remount,rw /` fails with *is write-protected* (dm-verity). `/etc` and

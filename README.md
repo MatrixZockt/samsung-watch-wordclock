@@ -17,7 +17,7 @@ engine** — no rootfs writes, no dm-verity changes, nothing irreversible. A few
 tools/watch-restore.sh      # after a reboot: find the watch via the phone and re-apply
 tools/watch-apply.sh        # re-apply when sdb is already connected
 
-tools/watch-repair-timer.sh install   # once: repair automatically, every 2 min
+tools/watch-repair-timer.sh install   # once: repair automatically, every 10 s
 tools/watch-repair.sh                 # or do the same check by hand
 ```
 
