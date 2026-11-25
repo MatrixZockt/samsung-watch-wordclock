@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest package="org.matrix.clock" version="1.1.0" api-version="4.0"
+          xmlns="http://tizen.org/ns/packages">
+    <profile name="wearable"/>
+    <ui-application appid="org.matrix.clock" exec="clapp" type="capp" multiple="false"
+                    nodisplay="false" taskmanage="true">
+        <label>Clock</label>
+        <icon>clock.png</icon>
+        <metadata key="http://tizen.org/profile" value="WATCH"/>
+    </ui-application>
+    <privileges>
+        <!-- The three tools run off the system alarm server, so an alarm and a
+             timer still fire with this app closed. -->
+        <privilege>http://tizen.org/privilege/alarm.set</privilege>
+        <!-- Ringing also buzzes; a device without a haptic motor just logs that
+             it could not open one. -->
+        <privilege>http://tizen.org/privilege/haptic</privilege>
+        <privilege>http://tizen.org/privilege/display</privilege>
+    </privileges>
+</manifest>

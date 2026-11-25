@@ -1,0 +1,5 @@
+Name: cynara-session
+Description: stub for a .pc the wearable rootstrap never shipped (required by capi-media-controller)
+Version: 99.0
+Libs:
+Cflags:

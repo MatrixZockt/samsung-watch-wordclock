@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest package="org.matrix.mu" version="2.0.0" api-version="4.0"
+          xmlns="http://tizen.org/ns/packages">
+    <profile name="wearable"/>
+    <ui-application appid="org.matrix.mu" exec="muapp" type="capp" multiple="false"
+                    nodisplay="false" taskmanage="true">
+        <label>Music</label>
+        <icon>mu.png</icon>
+        <metadata key="http://tizen.org/profile" value="WATCH"/>
+    </ui-application>
+    <!-- The widget instance the widget viewer (swipe from the face) draws. Its
+         own app id and binary; it shows what the phone is playing. The preview is
+         the art the widget picker shows, drawn by make-preview.sh. -->
+    <widget-application appid="org.matrix.mu.widget" exec="muwid" update-period="0">
+        <label>Music</label>
+        <icon>mu.png</icon>
+        <support-size preview="mu-preview.png">2x2</support-size>
+    </widget-application>
+    <privileges>
+        <!-- Remote control of the phone's playback (mc_client_*). This grants
+             commands, not audio: nothing here lets the watch become the output. -->
+        <privilege>http://tizen.org/privilege/mediacontroller.client</privilege>
+        <!-- The media-controller transport between watch and phone is Bluetooth,
+             and its device pairing is checked before a server is visible. -->
+        <privilege>http://tizen.org/privilege/bluetooth</privilege>
+    </privileges>
+</manifest>

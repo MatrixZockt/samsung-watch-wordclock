@@ -1,0 +1,5 @@
+Name: appcore-widget-base
+Description: stub for a .pc the wearable rootstrap never shipped (required by capi-appfw-widget-application)
+Version: 99.0
+Libs:
+Cflags:

@@ -1,0 +1,71 @@
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" Id="AuthorSignature">
+<SignedInfo>
+<CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></CanonicalizationMethod>
+<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"></SignatureMethod>
+<Reference URI="bin%2Fwxapp">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>eeJZm+6oISOXd7ws5D2PxT3t9PMHlWhydON2rgtWi+ZU6iQ++nol17lRX/H7vQ/PHXILgyiOI6jW
+KXFGqIGDhA==</DigestValue>
+</Reference>
+<Reference URI="res%2Fwx.png">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>7e+KWXVi9jszPWqVHDuke+q1VtQ6KqLGONm9X9gu6hqwaA2dcwy+wbAe7kY3pUoNvlV8x3FH4o9d
+PWxtPcpmYg==</DigestValue>
+</Reference>
+<Reference URI="tizen-manifest.xml">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>sRqHHVaxZfOOQYzqc1XkHJdNjyPOEdsGM0tx38k+Fsj6ch3/fU4Us4XSaVz816aIKqHvlFjfM6zf
+dJPhXfTUWQ==</DigestValue>
+</Reference>
+<Reference URI="#prop">
+<Transforms>
+<Transform Algorithm="http://www.w3.org/2006/12/xml-c14n11"></Transform>
+</Transforms>
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>aXbSAVgmAz0GsBUeZ1UmNDRrxkWhDUVGb45dZcNRq429wX3X+x6kaXT3NdNDTSNVTU+ypkysPMGv
+QY10fG1EWQ==</DigestValue>
+</Reference>
+</SignedInfo>
+<SignatureValue>
+im66rr0h8gJ7PMwiWRDM0wbSBycc44vxjTfmSRmhNtkgpy74mZMqRnW8h/ukOp6Px+0ReaPbSKKF
+JwHreppOqncbX6pUPvwLMsWi4Bb2zxjdaznEn+Q3x9JdeY9FlNl4qpbhFgnkALhbkTus1Ui0qyof
+O5Zysv7qyHwsFGRrBL8=
+</SignatureValue>
+<KeyInfo>
+<X509Data>
+<X509Certificate>
+MIICxTCCAa2gAwIBAgIGAaINsB38MA0GCSqGSIb3DQEBDQUAMFYxGjAYBgNVBAoMEVRpemVuIEFz
+c29jaWF0aW9uMRowGAYDVQQLDBFUaXplbiBBc3NvY2lhdGlvbjEcMBoGA1UEAwwTVGl6ZW4gRGV2
+ZWxvcGVycyBDQTAeFw0yNjExMjQxMzEyNTVaFw0yNzAxMDEwMDAwMDBaMEExCzAJBgNVBAYTAkRF
+MR4wHAYJKoZIhvcNAQkBFg9kZXZAZXhhbXBsZS5jb20xEjAQBgNVBAMMCVdhdGNoIERldjCBnzAN
+BgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAvbiS9PvG261/3v7gpgz2mzFBa6pGQJoDHgmyOJWoxJmo
+OabhAi0N4cQOFhQJaEubgnuLoBQxHincxD7ZuxwsEdLZ9NrPxjGxbfR22FvVRR4qKaxLTxQXqR5E
+wWCLev0Spb3+WkX6fJVuPOj1bIFNP8I30U25Pbr/DQtE/fZdaXECAwEAAaMyMDAwDAYDVR0TAQH/
+BAIwADALBgNVHQ8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcNAQENBQADggEB
+AKdxWJpextUu5T5+rk5FbzTJeGDwX9uoL+KvK8fgPVazrL9Hb/9tl37SmbykAOn/Uu7U91qX0ppX
+W7wl4emtoQYhKyBwFTnS7i7TtJNiYYoZ2xUr4kd/5iYZ/A2z6a7IrsC6ek3hfm49FGC7jHW1Ea2w
+lNCxs8nef17L92fV8G2zx7NmUVOVPcjEHp/6NiXrOQHopOKfXeBzGbO93JEsXKG56LaKCxSn4yiC
+DdDXzybMGnbG2Oy2kgqIPjp+TyL15n7MtJ6iaws1hu4fBvxhDTpKA4JzN5ODwpLHV5PsISqtEKzL
+yqx6LvKG1lWffyYJ4FAd57FFICEvF9imcTrT+8o=
+</X509Certificate>
+<X509Certificate>
+MIIDOTCCAiGgAwIBAgIBATANBgkqhkiG9w0BAQUFADBYMRowGAYDVQQKDBFUaXplbiBBc3NvY2lh
+dGlvbjEaMBgGA1UECwwRVGl6ZW4gQXNzb2NpYXRpb24xHjAcBgNVBAMMFVRpemVuIERldmVsb3Bl
+cnMgUm9vdDAeFw0xMjAxMDEwMDAwMDBaFw0yNzAxMDEwMDAwMDBaMFYxGjAYBgNVBAoMEVRpemVu
+IEFzc29jaWF0aW9uMRowGAYDVQQLDBFUaXplbiBBc3NvY2lhdGlvbjEcMBoGA1UEAwwTVGl6ZW4g
+RGV2ZWxvcGVycyBDQTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBANVGhRGmMIUyBA7o
+PCz8Sxut6z6HNkF4oDIuzuKaMzRYPeWodwe9O0gmqAkToQHfwg2giRhE5GoPld0fq+OYMMwSasCu
+g8dwODx1eDeSYVuOLWRxpAmbTXOsSFi6VoWeyaPEm18JBHvZBsU5YQtgZ6Kp7MqzvQg3pXOxtajj
+vyHxiatJl+xXrHgcXC1wgyG3buty7u/Fi2mvKXJ0PRJcCjjK81dqe/Vr20sRUCrbk02zbm5ggFt/
+jIEhV8wbFRQpliobc7J4dSTKhFfrqGM8rdd54LYhD7gSI1CFSe16pUXfcVR7FhJztRaiGLnCrwBE
+dyTZ248+D4L/qR/D0axb3jcCAwEAAaMQMA4wDAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQUFAAOC
+AQEAnOXXQ/1O/QTDHyrmQDtFziqPY3xWlJBqJtEqXiT7Y+Ljpe66e+Ee/OjQMlZe8gu21/8cKklH
+95RxjopMWCVedXDUbWdvS2+CdyvVW/quT2E0tjqIzXDekUTYwwhlPWlGxvfj3VsxqSFq3p8Brl04
+1Gx5RKAGyKVsMfTLhbbwSWwApuBUxYfcNpKwLWGPXkysu+HctY03OKv4/xKBnVWiN8ex/Sgesi0M
++OBAOMdZMPK32uJBTeKFx1xZgTLIhk45V0hPOomPjZloiv0LSS11eyd451ufjW0iHRE7WlpR6EvI
+W6TFyZgMpQq+kg4hWl2SBTf3s2VI8Ygz7gj8TMlClg==
+</X509Certificate>
+</X509Data>
+</KeyInfo>
+<Object Id="prop"><SignatureProperties xmlns:dsp="http://www.w3.org/2009/xmldsig-properties"><SignatureProperty Id="profile" Target="#AuthorSignature"><dsp:Profile URI="http://www.w3.org/ns/widgets-digsig#profile"></dsp:Profile></SignatureProperty><SignatureProperty Id="role" Target="#AuthorSignature"><dsp:Role URI="http://www.w3.org/ns/widgets-digsig#role-author"></dsp:Role></SignatureProperty><SignatureProperty Id="identifier" Target="#AuthorSignature"><dsp:Identifier></dsp:Identifier></SignatureProperty></SignatureProperties></Object>
+</Signature>

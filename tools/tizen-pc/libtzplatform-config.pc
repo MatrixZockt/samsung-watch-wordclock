@@ -1,0 +1,5 @@
+Name: libtzplatform-config
+Description: stub
+Version: 99.0
+Libs:
+Cflags:

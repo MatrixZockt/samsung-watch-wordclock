@@ -1,7 +1,7 @@
 #!/bin/sh
 # Keep the face coming back by itself after a watch reboot.
 #
-#   tools/watch-repair-timer.sh install   # every 10 s, user-level, no sudo
+#   tools/watch-repair-timer.sh install   # every 5 s, user-level, no sudo
 #   tools/watch-repair-timer.sh status
 #   tools/watch-repair-timer.sh remove
 #

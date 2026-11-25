@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest package="org.matrix.bt" version="1.0.0" api-version="4.0"
+          xmlns="http://tizen.org/ns/packages">
+    <profile name="wearable"/>
+    <ui-application appid="org.matrix.bt" exec="btapp" type="capp" multiple="false"
+                    nodisplay="false" taskmanage="true">
+        <label>Bluetooth</label>
+        <icon>bt.png</icon>
+        <metadata key="http://tizen.org/profile" value="WATCH"/>
+    </ui-application>
+    <privileges>
+        <!-- Discovery, bonding and unpairing. The plain bluetooth privilege is
+             public level; the .admin one is not, and the firmware refuses to
+             grant it to a third-party certificate, so it is deliberately not
+             requested here. -->
+        <privilege>http://tizen.org/privilege/bluetooth</privilege>
+    </privileges>
+</manifest>

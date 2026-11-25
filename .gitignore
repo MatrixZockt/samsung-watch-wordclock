@@ -32,3 +32,6 @@ wordclock/personal-watchface/
 
 # patched vendor binaries (modified Samsung firmware, not redistributed)
 watch-patches/
+
+# quick-panel skins: derived from Samsung's own system assets, kept local
+quickpanel/

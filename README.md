@@ -17,16 +17,22 @@ engine** — no rootfs writes, no dm-verity changes, nothing irreversible. A few
 tools/watch-restore.sh      # after a reboot: find the watch via the phone and re-apply
 tools/watch-apply.sh        # re-apply when sdb is already connected
 
-tools/watch-repair-timer.sh install   # once: repair automatically, every 10 s
+tools/watch-repair-timer.sh install   # once: repair automatically, every 5 s
 tools/watch-repair.sh                 # or do the same check by hand
 ```
 
-The watch's root filesystem is read-only and cannot be remounted, so nothing can
-be installed to run at boot: after a reboot the face falls back to the stock dial
+The watch's root filesystem is read-only and cannot be remounted, so the face is
+re-applied rather than installed: after a reboot it falls back to the stock dial
 and the firmware's engineering clock. One of the commands above puts it back
-(~30 s). With the timer installed, that happens on its own within a couple of
-minutes of the watch booting — as long as the phone is plugged into this PC
+(~30 s). With the timer installed, that happens on its own within about half a
+minute of the watch booting — as long as the phone is plugged into this PC
 (the watch is only reachable through it).
+
+One thing does run at boot: the sound guard that keeps the watch silent whenever
+it is set to vibrate or silent (see [docs/WATCH-APPS.md](docs/WATCH-APPS.md)). It
+lives under `/opt`, and the firmware's systemd loads it because it is named after
+one of the unit names the firmware allows — `/etc/systemd/system.d/allowed-units`
+is on the read-only root, so a unit with a new name loads as `denied`.
 
 **Start here:** **[docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md)** — connecting,
 the engine's model, the install steps, how to read the watch's own logs to know
@@ -54,12 +60,26 @@ cp .env.example .env.local && $EDITOR .env.local
 | `wordclock/design/` | mocks and photos of the face on the watch |
 | `tools/watch-restore.sh` | after a reboot: finds the watch via the phone, relays sdb, re-applies |
 | `tools/watch-repair.sh` | the same, but only when the face is actually missing; quiet when healthy |
-| `tools/watch-repair-timer.sh` | install/status/remove the 2-minute user-systemd repair timer |
+| `tools/watch-repair-timer.sh` | install/status/remove the 5-second user-systemd repair timer |
 | `tools/watch-relay.sh` | sdb session to the watch through the phone (`adb forward` + `nc`) |
 | `tools/watch-apply.sh` | host side: pushes the installer and runs it |
 | `tools/face-install.device.sh` | the install itself, executed on the watch |
+| `tools/quickpanel-skin.sh` | try a different quick-panel look; `off` (or a reboot) puts it back |
+| `tools/quickpanel-order.sh` | set the quick-panel tile order; restarts the panel and proves it loaded |
+| `watch-apps/` | native apps for the watch: `weather` (with widget), `music` — a phone remote with a widget, which plays no audio itself — `clock` (alarm, timer, stopwatch) and `bt` (Bluetooth: search for a phone and pair) |
+| `tools/bt-discoverable.sh` | make the watch findable by phones, and prove it survived a reboot |
+| `tools/bt-cmd.sh` | send one command to the Bluetooth app |
+| `tools/bt-cli.sh` | Bluetooth from here: adapter state, scan, bond, unpair |
+| `tools/bt-power.sh` | repair the Bluetooth power chain (rfkill, hci, bluetoothd, bt-service) and report it |
+| `tools/sound-guard.sh` | keep the watch silent while it is set to vibrate or silent: install, status, remove |
+| `tools/clock-cmd.sh` | send one action to the Clock app (relabelled so its SMACK domain can read it) |
+| `tools/wake-watch.sh` | turn the watch's panel on from here — a suspended app answers nothing |
+| `tools/touch-tap.sh` | tap the panel from here through `/dev/uinput`, the same path a finger takes |
+| `tools/clock-layout.py` | check every Clock control sits inside the round 360 px glass |
+| `tools/watch-app-catalog.sh` | list, build and install the apps; `--samples` for the SDK's wearable templates |
 | `docs/AGENT-PLAYBOOK.md` | the handover: connect, install, verify, debug, next face |
 | `docs/WATCHFACE.md` | layout + iteration detail for this face |
+| `docs/WATCH-APPS.md` | what can be installed on this watch (and what cannot), and how |
 
 ## Requirements
 
@@ -73,4 +93,5 @@ cp .env.example .env.local && $EDITOR .env.local
 ## Safety
 
 See [SAFETY.md](SAFETY.md). Nothing here writes to the root filesystem: every
-change is a bind mount, a vconf value, or a file under `/opt`.
+change is a bind mount, a vconf value, or a file under `/opt` (which is where the
+sound guard's systemd unit lives too).

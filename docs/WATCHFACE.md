@@ -156,8 +156,10 @@ the loader. Do this after every art or XML change.
 Nothing you can send over `sdb` reliably wakes the screen: `app_launcher` lights
 it for a moment, but once `w-home` is killed the panel goes dark and stays dark,
 so a phone photo taken after a reload can come out entirely black. That is the
-screen being asleep, not a broken face — **wake the watch by hand** (tap it or
-raise your wrist) before photographing. Verify the art by md5 instead:
+screen being asleep, not a broken face — **wake the watch by hand** (the power
+key, or turning the bezel; the wrist-raise gesture also works) before
+photographing. Tapping the screen does *not* wake it: see "Wake sources" in
+`docs/AGENT-PLAYBOOK.md` for the measurement. Verify the art by md5 instead:
 
 ```sh
 sdb shell 'md5sum /opt/usr/apps/com.samsung.watchface/shared/res/theme/WC/bg.png'

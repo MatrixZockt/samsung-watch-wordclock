@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest package="org.matrix.wx" version="1.3.2" api-version="4.0"
+          xmlns="http://tizen.org/ns/packages">
+    <profile name="wearable"/>
+    <ui-application appid="org.matrix.wx" exec="wxapp" type="capp" multiple="false"
+                    nodisplay="false" taskmanage="true">
+        <label>Weather</label>
+        <icon>wx.png</icon>
+        <metadata key="http://tizen.org/profile" value="WATCH"/>
+    </ui-application>
+    <!-- The widget the watch's widget viewer (swipe from the face) draws. It is
+         a separate application id and a separate binary; it never replaces the
+         face and never joins the face list. -->
+    <widget-application appid="org.matrix.wx.widget" exec="wxwid" update-period="0">
+        <label>Weather</label>
+        <icon>wx.png</icon>
+        <support-size preview="wx-preview.png">2x2</support-size>
+    </widget-application>
+    <privileges>
+        <privilege>http://tizen.org/privilege/internet</privilege>
+        <privilege>http://tizen.org/privilege/network.get</privilege>
+        <!-- Wi-Fi scan for positioning: a scan is public level, the location
+             service is not, so this is the only way to a real fix. -->
+        <privilege>http://tizen.org/privilege/network.set</privilege>
+        <privilege>http://tizen.org/privilege/location</privilege>
+    </privileges>
+</manifest>

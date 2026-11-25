@@ -1,0 +1,5 @@
+Name: ecore-fb
+Description: stub for a .pc the wearable rootstrap never shipped
+Version: 99.0
+Libs:
+Cflags:
