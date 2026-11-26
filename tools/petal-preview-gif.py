@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Animated preview of the shipping petals, at the watch's real frame rate.
 
-The face plays its 300 petal frames with <image-set delay="100">, i.e. 10 fps.
-This gif samples the same frames at the same 100 ms delay, so the motion here is
-the motion on the watch.
+The face plays its petal frames with <image-set delay>, currently 90 frames at
+333 ms each: 3 fps, one 30 s loop. This gif uses the same frames at the same
+delay, so the motion here is the motion on the watch -- including the 3 fps
+stepping, which is the point of the lower rate.
 
 Usage: python3 tools/petal-preview-gif.py [out.gif]
 """
@@ -23,9 +24,11 @@ gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 
 TILE = 300
-FRAMES = 60          # 6 s of the loop
-STEP = 5             # 300 frames at 10 fps sampled every 5th -> 10 fps playback
-DELAY = 100          # ms per frame: the watch's own delay
+FRAMES = gen.PETAL_FRAMES   # the whole loop: 90 frames at 3 fps
+STEP = 1
+# ImageMagick's -delay is in 1/100 s, not ms: 33 = 330 ms, the closest the gif
+# format can get to the watch's 333 ms (1% fast, invisible over a slow drift).
+DELAY = round(100 / gen.PETAL_FPS)
 
 
 def main():

@@ -83,7 +83,8 @@ def main():
 
     faces = [face_tile(f, tmp, i) for i, f in enumerate(FRAMES)]
     n = len(gen.PETALS)
-    face_label = f"in context: {n} petals, 6-13 px, 10 fps, 30 s loop"
+    face_label = (f"in context: {n} petals, 6-13 px, {gen.PETAL_FPS} fps, "
+                  f"{gen.PETAL_LOOP:.0f} s loop")
     top = label_row(faces, [face_label], tmp, "face")
 
     close = [accent_tile(a, 12, tmp, i) for i, a in enumerate(ACCENTS)]

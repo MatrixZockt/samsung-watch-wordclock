@@ -2,6 +2,9 @@
 tools/*.zip
 tools/combo/
 tools/netodin/
+tools/R800XXU1*/
+tools/*.tar.md5
+tools/*.enc4
 tools/.venv-sam/
 
 # scratch space: camera frames, pulled DBs, firmware backups
@@ -19,6 +22,8 @@ __pycache__/
 
 # local machine state
 .watch-ip
+# the SSID flash-combo.sh switched away from
+tools/.wifi-previous
 
 # nested repo, tracked separately
 watchface-app/

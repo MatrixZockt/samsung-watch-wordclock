@@ -46,13 +46,22 @@ The other two routes are dead ends, verified rather than assumed:
 Samsung's own update log confirms the line: `R800XXU1FUB6` (Tizen 5.5.0.1,
 2021-02-25) → `R800XXU1FUD1` → `R800XXU1GUJ3` → `R800XXU1GWE2` (5.5.0.2).
 
-**Samsung's firmware server no longer serves this model.** `samloader` against
-FUS returns `Model or region not found (403)` for OXA, XAR, BTU and DBT alike, so
-the package has to come from a mirror (SamMobile / samfirm.shop / XDA), all of
-which need an account. Drop the downloaded archive here:
+**Upstream `samloader` can no longer fetch it, but the build is still served.**
+Samsung moved FUS to the "Smart FUS" nonce protocol, so the stock client fails
+with `403`; the `Azkali/samloader` fork speaks the new protocol and returns the
+package with `S00` and no account, no mirror and nothing paid. For this model the
+inform call resolves to:
 
 ```
-tools/R800XXU1GWE2/          # untarred, contains BL/AP/CP/CSC .tar.md5 files
+SM-R800_1_20230517135810_qq3w5s7exh_fac.zip.enc4      800,307,504 bytes
+```
+
+decrypted with the v4 key and untarred. The mirrors (SamMobile / samfirm.shop /
+XDA) are the fallback when the nonce endpoint moves again. Either way the result
+is dropped here:
+
+```
+tools/R800XXU1GWE2/          # BL / AP / CSC .tar.md5, 38 MB + 1.6 GB + 101 MB
 ```
 
 `tools/*.zip` and `tools/combo/` are gitignored, so firmware never enters the
@@ -96,14 +105,42 @@ It is a physical button hold.
    tools/flash-combo.sh netodin      # joins the watch AP and starts NetOdin
    ```
 
-4. In NetOdin load the firmware slots — **BL, AP, CP, CSC** — from
-   `tools/R800XXU1GWE2/`, then **Start**. Do not interrupt it; a dropped link
-   mid-flash is the only realistic way to brick this.
+4. In NetOdin load the slots — **BL, AP, CSC** — from `tools/R800XXU1GWE2/`,
+   then **Start**. **Leave CP empty**: the watch has no modem, so there is no CP
+   part and loading nothing there is correct. Do not interrupt it; a dropped
+   link mid-flash is the only realistic way to brick this.
+
+   NetOdin's file picker must not be *browsed* under Wine: its shell browser
+   faults (`Unhandled page fault on read access to 00000000`) and takes the
+   flasher down. `tools/netodin-run.sh` runs NetOdin on a dedicated headless X
+   display and types full paths into the picker instead:
+
+   ```
+   tools/netodin-run.sh start
+   tools/netodin-run.sh slot BL  tools/R800XXU1GWE2/BL_R800XXU1GWE2_usr.tar.md5
+   tools/netodin-run.sh slot AP  tools/R800XXU1GWE2/AP_R800XXU1GWE2_usr.tar.md5
+   tools/netodin-run.sh slot CSC tools/R800XXU1GWE2/CSC_OXA_R800OXA1GWE2_usr.tar.md5
+   tools/netodin-run.sh shot      # confirm 3 ticks, correct Binary Size, ID:IP
+   tools/netodin-run.sh start-flash
+   ```
+
+   Check the **Options** tab before starting: Auto Reboot and F. Reset Time
+   ticked, **Re-Partition off** (wireless download cannot change the PIT).
+
+   Working by hand in the normal desktop session is what failed: the WM steals
+   focus from the dialog, so keystrokes never arrive.
 5. When it reboots, run:
 
    ```
    tools/flash-combo.sh restore      # back to the normal Wi-Fi network
    ```
+
+**Observed on 2026-11-25:** NetOdin reported **PASS** after **12:37** for the
+full 1760.7 MB (BL+AP+CSC, CP empty), the watch rebooted by itself — its AP
+disappeared and `ID:IP` emptied, which is the success signal — and it came back
+up advertising over Bluetooth as a factory-reset `Galaxy Watch (xxxx)`. A CSC
+wipe removes the watch's Wi-Fi profiles, so it is **not** on the network
+afterwards: expect no `sdb` until setup is done again.
 
 ## After the flash
 

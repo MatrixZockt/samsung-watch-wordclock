@@ -34,6 +34,13 @@ echo "installing"
 OUT="$(timeout 180 sdb -s "$DEV" shell "pkgcmd -i -t tpk -p $REMOTE -q" 2>&1)"
 RC=$?
 printf '%s\n' "$OUT" | tr -d '\r'
+# pkgcmd exits 0 even when it refuses the package, so its exit status says
+# nothing about the install. Every failure path reports val[fail] and a
+# key[error] line in the callback stream; read the verdict from there, or a
+# refused install is reported as "exit: 0".
+case "$OUT" in
+  *"val[fail]"*|*"key[error]"*) RC=1 ;;
+esac
 case "$OUT" in
   *"different certificate"*)
     echo "\nrefused: the copy on the watch was signed with another author certificate." >&2
