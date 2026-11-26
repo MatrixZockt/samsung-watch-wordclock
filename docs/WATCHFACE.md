@@ -17,9 +17,19 @@ why this document exists.
 
 ## 1. TL;DR
 
+**On Tizen 5.5 (current firmware) use section 8.** Everything below it — the
+root access, Smack transitions, bind mounts and `vconftool` writes — describes
+the 4.0 engineering image and is refused by retail 5.5.
+
 ```sh
-tools/watch-restore.sh        # after every watch reboot (finds the watch, relays sdb, re-applies)
-tools/watch-apply.sh          # when sdb is already connected
+tools/face-install-5.5.sh        # 5.5: stage art + XML into the u6 slot
+tools/face-install-5.5.sh --check # 5.5: verify only
+tools/face-preview.py --bezel    # what the panel shows: round, true 360 px
+```
+
+```sh
+tools/watch-restore.sh        # 4.0 only: after every watch reboot (finds the watch, relays sdb, re-applies)
+tools/watch-apply.sh          # 4.0 only: when sdb is already connected
 ```
 
 There is no boot hook: `/` is read-only and `mount -o remount,rw /` fails with
@@ -290,3 +300,223 @@ into the hour word, and prints the constants to paste here. It reports 138 at
 x=100 as the limit; the face uses 136 at x=110, which deliberately trades a
 little clearance to the hour word for a column that sits further right.
 `design/kanji-sizes.png` is the 108 / 118 / 136 comparison at equal scale.
+
+---
+
+## 8. Tizen 5.5 (retail firmware) — what actually works
+
+Verified on the device after flashing `R800XXU1GWE2`: **`Tizen5/Unified 5.5.0
+(arm)`**, codename `Next`.
+
+### 8.1 Every privilege the 4.0 graft used is refused
+
+Measured on the watch, not assumed:
+
+| what the 4.0 runbook did | result on 5.5 |
+|---|---|
+| `sdb root on` | `Permission denied` |
+| `echo System::Privileged > /proc/self/attr/current` | `write error: Operation not permitted` |
+| `chsmack -a <label> <file>` | needs `SMACK_MAC_ADMIN`, which we lack |
+| `vconftool get/set …` | `/usr/bin/vconftool: Permission denied` |
+| `mkdir /opt/usr/apps/…/shared/res/theme/WC` | `Permission denied` |
+| `mount --bind` over the theme dir | unavailable without the above |
+
+So no root, no Smack, no bind mounts, no face selection from the shell — and
+with them, none of the 4.0 "Traps" about labels and mounts apply. What is left:
+
+| what is allowed | evidence |
+|---|---|
+| write `/opt/usr/media` | `drwxrwsrwx`, 1.6 GB free, survives reboot |
+| write `…/shared/data/watchlist` | writable; label `User::App::Shared transmute="TRUE"`, so pushed files inherit a label the engine reads |
+| install packages | `pkgcmd -l` runs as owner |
+
+### 8.2 The install is two writes
+
+`tools/face-install-5.5.sh` does exactly this:
+
+1. **art** → `/opt/usr/media/wc` (one tar; the count follows `gen.py`, ~218 files
+   with the date strip, ~1.6 MB);
+2. **face XML + icon + result** → `/opt/usr/apps/com.samsung.watchface/shared/data/watchlist/com.samsung.watchface-galileo-u6/`.
+
+Three details, each of which fails silently when wrong:
+
+* `clock-type` must be rewritten to the slot's pkgid (`…-galileo-u6`) or the engine ignores the file.
+* every `R01/` image prefix becomes `../../../../../../opt/usr/media/wc/` — a **relative
+  traversal** from `res/theme/U06`, because an absolute `/opt` path renders black.
+* the root element needs 5.5's attributes:
+  `<watchface schema_version="0.1" name="U6" width="360" height="360">`. Our
+  4.0-era file had a bare `<watchface>`.
+* the icon must be PNG colour type 2 or 6; the face's own preview is grayscale
+  (type 0), which the decoder drops. The script converts it.
+
+### 8.3 Selecting it is one tap, and there is no shortcut
+
+`galileo-u6` is `WDS_CLOCK_MBODY_LARGE` — the picker calls it **Large**. Pick it
+in **Settings → Watch faces**. Only that app can write
+`file/private/com.samsung.watchface/watchface_name`, and switching to the face is
+what makes the engine load the slot's XML. In testing the data-dir XML survived
+being selected (md5 unchanged after), so the graft is not overwritten.
+
+Because the slot is borrowed, the **thumbnail in the picker stays Samsung's stock
+"Large" dial**: that PNG is on the read-only system partition. The dial itself is
+ours; the preview tile cannot be, without root.
+
+### 8.4 What 5.5 keeps and what it drops
+
+* `com.samsung.watchface` is unchanged in shape: `res/theme/<CODE>`, the same
+  `watchlist.json` (14 slots, `galileo-r1 … u6`), one directory per slot in
+  `shared/res/watchlist/<pkg>/` and the writable copy in `shared/data/watchlist/`.
+* `org.tizen.idle-clock-digital` — the engineering page (AIRCOMMAND / PDA /
+  BATT_LEVEL) that 4.0 had to neuter for the idle clock — **is gone**. `w-home`
+  uses `com.samsung.idle-service`. The 4.0 "idle clock" step has no 5.5
+  equivalent to reproduce.
+* A third-party face is still impossible: the face list is ROM data keyed by
+  localisation strings, and nothing scans installed packages for faces, so a
+  signed TPK we build can never appear in the picker.
+
+### 8.5 Reboot behaviour
+
+The XML and art live under `/opt`, which persists, and the face selection is a
+normal vconf setting, so the face is expected to survive a reboot. That has **not**
+been re-tested since the install; if the picker comes back on a stock face, reselect
+Large, and if the dial is stock or black, re-run `tools/face-install-5.5.sh`
+followed by `--check`.
+
+### 8.6 The date strip, and what the engine actually keys on
+
+The strip under the minute (`THU · NOV 26` in one ruled box) is three independent
+images, because the engine keys **one image per clock value**. The valid source
+names are written down nowhere we could read — the loader binary is unreadable at
+uid 5001 and there is no schema on the device — but the slot's own ROM faces
+answer it. `shared/res/watchlist/*/watchface.xml` is world-readable:
+
+| source | range | evidence |
+|---|---|---|
+| `day` | 1..31 | `galileo-r1` rotates it 1..31 |
+| `dayOfWeek` | 1=Sun … 7=Sat | `galileo-r1` compares `eq` 1..7, `day_sun.png` first |
+| `month` | 1..12 | **no stock face uses it**; ours relies on it and it renders |
+| `date` | — | a *text* source, `<icu-skeleton source="date">EEE</icu-skeleton>` |
+| `weather.currentTemperature`, `weather.state` | — | text only, see below |
+
+Three traps, all measured:
+
+* **Use `<compare eq="N">`, not `<range start_value end_value>`.** Our hour and
+  minute layers use ranges and work, but the same shape on `dayOfWeek` rendered
+  MON whatever the day was. Copying `galileo-r1`'s per-value compare form fixed it.
+  The weekday table is 1-based with **sun first** (`wd_0.png` = SUN).
+* **An image set that is off by one is silently plausible.** The first build keyed
+  `day` N to `day_(N-1).png`, so the 26th rendered "25"; nothing errored, it just
+  showed yesterday's date. `gen.py` now maps value N to `day_NN.png` with NN = N.
+* **Artwork is re-read live; the XML is not.** Pushing new PNGs changes the dial
+  immediately, but a changed `watchface.xml` does nothing until the face is
+  re-picked (Settings → Watch faces → another face → back). This looked exactly
+  like "the date groups were rejected" for two installs.
+
+The date adds one image per weekday (7), month (12) and day (31) — static art,
+swapped at midnight, so it costs no redraws. The petals are still the only layer
+that redraws on a timer.
+
+Weather is the exception to all of the above: every stock face renders
+temperature as a **text** part — `<format source="weather.currentTemperature"/>`
+inside a `counting-number` part with an icon — not as an image condition. Done
+that way a temperature can never use the face's own typeface: it is engine-drawn
+in a core font, which is why no stock face's reading matches its own numerals.
+§8.8 is the way around it. `weather.state == 0` means "no info" (the phone's
+weather app has not reported), and `>= 999` is the "check your phone" sentinel —
+any weather element needs a `_[weather.state] == 0` guard so it can hide itself.
+
+### 8.7 The petal strip
+
+The blossoms are a `<image-set delay="100" repeat="true">` of 300 frames — the
+engine has no animation of its own, so 10 fps means 300 decodes and composites of
+a full 360×360 frame for one 30 s loop. That rate is a redraw budget, which is
+why it is gated rather than throttled:
+
+* the petals exist **only** in the normal groups — the `ambient-fullcolor` groups
+  reference none of the 300 frames, so the always-on display draws nothing of
+  them (`python3 - <<'…'` over `watchface.xml` prints `petal refs: 0` for ambient);
+* with the panel dark the foreground app is suspended, and the image-set stops
+  with it;
+* while another face or app is on screen this slot is not composed at all.
+
+What is **not** measured is the cost in mA: the 3 fps and 10 fps strips were never
+compared with `tools/battery-report.sh`. The 3 fps figure quoted in an earlier
+version of `gen.py` was a motion judgement (a 5.5–9.9 px step per frame reads as
+stepping), not a battery measurement.
+
+### 8.8 The temperature
+
+Bottom-left, 30 px, `#8a8a8a`, one full-canvas frame per whole degree (−40…55,
+96 of them), selected by `weather.currentTemperature`. The frames are static art:
+a weather change repaints one of them, so they add nothing to the petal budget.
+
+**Why frames and not engine text.** §8.6's text part is the standard route and it
+costs the face its typeface — one system-font glyph beside letters this generator
+drew. Baking the reading into art keeps it DejaVu at the same tracking, and the
+degree is drawn rather than borrowed from an icon.
+
+**The condition form is `galileo-f2`'s weather complication, verbatim:**
+
+```xml
+<group name="temp" …>
+  <condition expr="true">
+    <exprs><expr name="t-1"><![CDATA[ … ]]></expr>…</exprs>
+    <compare expr="t-1"><part type="image" …><image filepath="…/temp_m01.png"/></part></compare>
+    …
+  </condition>
+</group>
+```
+
+`f2` leans on document order for its `weather_no_info` / `weather_chn_info` /
+`<default>` ladder. The buckets here are **disjoint** (`>= n-0.5 && < n+0.5`)
+instead, so evaluation order cannot matter and floats round like a person would
+(−1.2 shows −1). Consequences to remember:
+
+* a missing reading is guarded per bucket (`_[weather.state] != 0`) — without it
+the no-info state (temperature 0) would claim "0°";
+* the 999 sentinel and anything outside −40…55 match no bucket, and a condition
+with no matching `compare` draws **nothing** — that is the whole hide behaviour,
+there is no transparent-image hack;
+* if the expression machinery were rejected in this slot the failure mode is a
+  silent empty corner, not a broken dial — which is why it was safe to ship in one
+  install.
+
+**Placement is measured, not eyeballed, and on the round mask.** 善's ink ends at
+y 326 and its legs sit at x 70–78 / 141–149 (read off `bg.png` at a 3 % threshold
+-- its ink is `#141414`, so a 12 % threshold reports an empty corner).
+
+The reading is **centred at the top**: 30 px, `text-anchor="middle"` at x 180,
+baseline 54. Its worst-case gap to the rim is **27.4 px** across all 96 frames —
+the same clearance IT IS keeps on the right (26 px).
+
+改 is what sets that baseline. Its upper diagonal climbs to y 60 at x 158–167, so
+a centred reading (which spans about x 142..218 at its widest) has to end above
+y 56 to keep air under it; at baseline 54 the stroke sits 6 px below the numerals
+and 10 px clear of the widest one's left edge.
+
+Two earlier placements were rejected on measurement:
+
+* **x 126 / baseline 348 (bottom-left)** measured **5 px** to the bezel on the
+  round mask while the right block keeps 24–40. The corner of the *square* is
+  outside the panel -- at y 340 the disc only begins at x 82 -- and 善's leg
+  occupies exactly the x that is left, so every tighter candidate put a digit on
+  a stroke.
+* **x 150 / baseline 342** cleared both (15.8 px, no collision) but read as
+  bottom-centre rather than a corner, which is not what the dial wanted.
+
+**Preview on the round mask.** `tools/face-preview.py` composites the face's own
+art and clips it to r=180, at true 360 px (or `--scale 3`), optionally with the
+rim drawn:
+
+```
+tools/face-preview.py --bezel                      # now, current reading
+tools/face-preview.py --temp -12 --scale 2 --bezel # a given reading, zoomed
+tools/face-preview.py --temp none                  # the hide case
+```
+
+Every earlier mock in this repo composited onto the full square, which is why a
+5 px corner gap was invisible until it was on the watch. Use the tool for
+anything that lives near the edge.
+
+Verified on the device: 96 frames, 192 `temp_` references (normal + ambient),
+192 exprs, `temp_m01.png` / `temp_p55.png` md5 matching the build.

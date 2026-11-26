@@ -96,6 +96,662 @@
 				</image>
 			</part>
 		</group>
+		<group name="weekday" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="dayOfWeek">
+					<compare eq="1"><image filepath="R01/wd_0.png"/></compare>
+					<compare eq="2"><image filepath="R01/wd_1.png"/></compare>
+					<compare eq="3"><image filepath="R01/wd_2.png"/></compare>
+					<compare eq="4"><image filepath="R01/wd_3.png"/></compare>
+					<compare eq="5"><image filepath="R01/wd_4.png"/></compare>
+					<compare eq="6"><image filepath="R01/wd_5.png"/></compare>
+					<compare eq="7"><image filepath="R01/wd_6.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+		<group name="month" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="month">
+					<compare eq="1"><image filepath="R01/mon_01.png"/></compare>
+					<compare eq="2"><image filepath="R01/mon_02.png"/></compare>
+					<compare eq="3"><image filepath="R01/mon_03.png"/></compare>
+					<compare eq="4"><image filepath="R01/mon_04.png"/></compare>
+					<compare eq="5"><image filepath="R01/mon_05.png"/></compare>
+					<compare eq="6"><image filepath="R01/mon_06.png"/></compare>
+					<compare eq="7"><image filepath="R01/mon_07.png"/></compare>
+					<compare eq="8"><image filepath="R01/mon_08.png"/></compare>
+					<compare eq="9"><image filepath="R01/mon_09.png"/></compare>
+					<compare eq="10"><image filepath="R01/mon_10.png"/></compare>
+					<compare eq="11"><image filepath="R01/mon_11.png"/></compare>
+					<compare eq="12"><image filepath="R01/mon_12.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+		<group name="day" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="day">
+					<compare eq="1"><image filepath="R01/day_01.png"/></compare>
+					<compare eq="2"><image filepath="R01/day_02.png"/></compare>
+					<compare eq="3"><image filepath="R01/day_03.png"/></compare>
+					<compare eq="4"><image filepath="R01/day_04.png"/></compare>
+					<compare eq="5"><image filepath="R01/day_05.png"/></compare>
+					<compare eq="6"><image filepath="R01/day_06.png"/></compare>
+					<compare eq="7"><image filepath="R01/day_07.png"/></compare>
+					<compare eq="8"><image filepath="R01/day_08.png"/></compare>
+					<compare eq="9"><image filepath="R01/day_09.png"/></compare>
+					<compare eq="10"><image filepath="R01/day_10.png"/></compare>
+					<compare eq="11"><image filepath="R01/day_11.png"/></compare>
+					<compare eq="12"><image filepath="R01/day_12.png"/></compare>
+					<compare eq="13"><image filepath="R01/day_13.png"/></compare>
+					<compare eq="14"><image filepath="R01/day_14.png"/></compare>
+					<compare eq="15"><image filepath="R01/day_15.png"/></compare>
+					<compare eq="16"><image filepath="R01/day_16.png"/></compare>
+					<compare eq="17"><image filepath="R01/day_17.png"/></compare>
+					<compare eq="18"><image filepath="R01/day_18.png"/></compare>
+					<compare eq="19"><image filepath="R01/day_19.png"/></compare>
+					<compare eq="20"><image filepath="R01/day_20.png"/></compare>
+					<compare eq="21"><image filepath="R01/day_21.png"/></compare>
+					<compare eq="22"><image filepath="R01/day_22.png"/></compare>
+					<compare eq="23"><image filepath="R01/day_23.png"/></compare>
+					<compare eq="24"><image filepath="R01/day_24.png"/></compare>
+					<compare eq="25"><image filepath="R01/day_25.png"/></compare>
+					<compare eq="26"><image filepath="R01/day_26.png"/></compare>
+					<compare eq="27"><image filepath="R01/day_27.png"/></compare>
+					<compare eq="28"><image filepath="R01/day_28.png"/></compare>
+					<compare eq="29"><image filepath="R01/day_29.png"/></compare>
+					<compare eq="30"><image filepath="R01/day_30.png"/></compare>
+					<compare eq="31"><image filepath="R01/day_31.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+	<group name="temp" x="0" y="0" width="360" height="360">
+		<condition expr="true">
+			<exprs>
+			<expr name="t-40"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature < -39.5 ]]></expr>
+			<expr name="t-39"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -39.5 && weather.currentTemperature < -38.5 ]]></expr>
+			<expr name="t-38"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -38.5 && weather.currentTemperature < -37.5 ]]></expr>
+			<expr name="t-37"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -37.5 && weather.currentTemperature < -36.5 ]]></expr>
+			<expr name="t-36"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -36.5 && weather.currentTemperature < -35.5 ]]></expr>
+			<expr name="t-35"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -35.5 && weather.currentTemperature < -34.5 ]]></expr>
+			<expr name="t-34"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -34.5 && weather.currentTemperature < -33.5 ]]></expr>
+			<expr name="t-33"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -33.5 && weather.currentTemperature < -32.5 ]]></expr>
+			<expr name="t-32"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -32.5 && weather.currentTemperature < -31.5 ]]></expr>
+			<expr name="t-31"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -31.5 && weather.currentTemperature < -30.5 ]]></expr>
+			<expr name="t-30"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -30.5 && weather.currentTemperature < -29.5 ]]></expr>
+			<expr name="t-29"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -29.5 && weather.currentTemperature < -28.5 ]]></expr>
+			<expr name="t-28"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -28.5 && weather.currentTemperature < -27.5 ]]></expr>
+			<expr name="t-27"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -27.5 && weather.currentTemperature < -26.5 ]]></expr>
+			<expr name="t-26"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -26.5 && weather.currentTemperature < -25.5 ]]></expr>
+			<expr name="t-25"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -25.5 && weather.currentTemperature < -24.5 ]]></expr>
+			<expr name="t-24"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -24.5 && weather.currentTemperature < -23.5 ]]></expr>
+			<expr name="t-23"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -23.5 && weather.currentTemperature < -22.5 ]]></expr>
+			<expr name="t-22"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -22.5 && weather.currentTemperature < -21.5 ]]></expr>
+			<expr name="t-21"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -21.5 && weather.currentTemperature < -20.5 ]]></expr>
+			<expr name="t-20"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -20.5 && weather.currentTemperature < -19.5 ]]></expr>
+			<expr name="t-19"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -19.5 && weather.currentTemperature < -18.5 ]]></expr>
+			<expr name="t-18"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -18.5 && weather.currentTemperature < -17.5 ]]></expr>
+			<expr name="t-17"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -17.5 && weather.currentTemperature < -16.5 ]]></expr>
+			<expr name="t-16"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -16.5 && weather.currentTemperature < -15.5 ]]></expr>
+			<expr name="t-15"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -15.5 && weather.currentTemperature < -14.5 ]]></expr>
+			<expr name="t-14"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -14.5 && weather.currentTemperature < -13.5 ]]></expr>
+			<expr name="t-13"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -13.5 && weather.currentTemperature < -12.5 ]]></expr>
+			<expr name="t-12"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -12.5 && weather.currentTemperature < -11.5 ]]></expr>
+			<expr name="t-11"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -11.5 && weather.currentTemperature < -10.5 ]]></expr>
+			<expr name="t-10"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -10.5 && weather.currentTemperature < -9.5 ]]></expr>
+			<expr name="t-9"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -9.5 && weather.currentTemperature < -8.5 ]]></expr>
+			<expr name="t-8"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -8.5 && weather.currentTemperature < -7.5 ]]></expr>
+			<expr name="t-7"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -7.5 && weather.currentTemperature < -6.5 ]]></expr>
+			<expr name="t-6"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -6.5 && weather.currentTemperature < -5.5 ]]></expr>
+			<expr name="t-5"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -5.5 && weather.currentTemperature < -4.5 ]]></expr>
+			<expr name="t-4"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -4.5 && weather.currentTemperature < -3.5 ]]></expr>
+			<expr name="t-3"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -3.5 && weather.currentTemperature < -2.5 ]]></expr>
+			<expr name="t-2"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -2.5 && weather.currentTemperature < -1.5 ]]></expr>
+			<expr name="t-1"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -1.5 && weather.currentTemperature < -0.5 ]]></expr>
+			<expr name="t0"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -0.5 && weather.currentTemperature < 0.5 ]]></expr>
+			<expr name="t1"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 0.5 && weather.currentTemperature < 1.5 ]]></expr>
+			<expr name="t2"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 1.5 && weather.currentTemperature < 2.5 ]]></expr>
+			<expr name="t3"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 2.5 && weather.currentTemperature < 3.5 ]]></expr>
+			<expr name="t4"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 3.5 && weather.currentTemperature < 4.5 ]]></expr>
+			<expr name="t5"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 4.5 && weather.currentTemperature < 5.5 ]]></expr>
+			<expr name="t6"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 5.5 && weather.currentTemperature < 6.5 ]]></expr>
+			<expr name="t7"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 6.5 && weather.currentTemperature < 7.5 ]]></expr>
+			<expr name="t8"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 7.5 && weather.currentTemperature < 8.5 ]]></expr>
+			<expr name="t9"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 8.5 && weather.currentTemperature < 9.5 ]]></expr>
+			<expr name="t10"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 9.5 && weather.currentTemperature < 10.5 ]]></expr>
+			<expr name="t11"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 10.5 && weather.currentTemperature < 11.5 ]]></expr>
+			<expr name="t12"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 11.5 && weather.currentTemperature < 12.5 ]]></expr>
+			<expr name="t13"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 12.5 && weather.currentTemperature < 13.5 ]]></expr>
+			<expr name="t14"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 13.5 && weather.currentTemperature < 14.5 ]]></expr>
+			<expr name="t15"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 14.5 && weather.currentTemperature < 15.5 ]]></expr>
+			<expr name="t16"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 15.5 && weather.currentTemperature < 16.5 ]]></expr>
+			<expr name="t17"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 16.5 && weather.currentTemperature < 17.5 ]]></expr>
+			<expr name="t18"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 17.5 && weather.currentTemperature < 18.5 ]]></expr>
+			<expr name="t19"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 18.5 && weather.currentTemperature < 19.5 ]]></expr>
+			<expr name="t20"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 19.5 && weather.currentTemperature < 20.5 ]]></expr>
+			<expr name="t21"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 20.5 && weather.currentTemperature < 21.5 ]]></expr>
+			<expr name="t22"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 21.5 && weather.currentTemperature < 22.5 ]]></expr>
+			<expr name="t23"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 22.5 && weather.currentTemperature < 23.5 ]]></expr>
+			<expr name="t24"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 23.5 && weather.currentTemperature < 24.5 ]]></expr>
+			<expr name="t25"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 24.5 && weather.currentTemperature < 25.5 ]]></expr>
+			<expr name="t26"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 25.5 && weather.currentTemperature < 26.5 ]]></expr>
+			<expr name="t27"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 26.5 && weather.currentTemperature < 27.5 ]]></expr>
+			<expr name="t28"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 27.5 && weather.currentTemperature < 28.5 ]]></expr>
+			<expr name="t29"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 28.5 && weather.currentTemperature < 29.5 ]]></expr>
+			<expr name="t30"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 29.5 && weather.currentTemperature < 30.5 ]]></expr>
+			<expr name="t31"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 30.5 && weather.currentTemperature < 31.5 ]]></expr>
+			<expr name="t32"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 31.5 && weather.currentTemperature < 32.5 ]]></expr>
+			<expr name="t33"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 32.5 && weather.currentTemperature < 33.5 ]]></expr>
+			<expr name="t34"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 33.5 && weather.currentTemperature < 34.5 ]]></expr>
+			<expr name="t35"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 34.5 && weather.currentTemperature < 35.5 ]]></expr>
+			<expr name="t36"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 35.5 && weather.currentTemperature < 36.5 ]]></expr>
+			<expr name="t37"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 36.5 && weather.currentTemperature < 37.5 ]]></expr>
+			<expr name="t38"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 37.5 && weather.currentTemperature < 38.5 ]]></expr>
+			<expr name="t39"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 38.5 && weather.currentTemperature < 39.5 ]]></expr>
+			<expr name="t40"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 39.5 && weather.currentTemperature < 40.5 ]]></expr>
+			<expr name="t41"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 40.5 && weather.currentTemperature < 41.5 ]]></expr>
+			<expr name="t42"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 41.5 && weather.currentTemperature < 42.5 ]]></expr>
+			<expr name="t43"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 42.5 && weather.currentTemperature < 43.5 ]]></expr>
+			<expr name="t44"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 43.5 && weather.currentTemperature < 44.5 ]]></expr>
+			<expr name="t45"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 44.5 && weather.currentTemperature < 45.5 ]]></expr>
+			<expr name="t46"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 45.5 && weather.currentTemperature < 46.5 ]]></expr>
+			<expr name="t47"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 46.5 && weather.currentTemperature < 47.5 ]]></expr>
+			<expr name="t48"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 47.5 && weather.currentTemperature < 48.5 ]]></expr>
+			<expr name="t49"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 48.5 && weather.currentTemperature < 49.5 ]]></expr>
+			<expr name="t50"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 49.5 && weather.currentTemperature < 50.5 ]]></expr>
+			<expr name="t51"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 50.5 && weather.currentTemperature < 51.5 ]]></expr>
+			<expr name="t52"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 51.5 && weather.currentTemperature < 52.5 ]]></expr>
+			<expr name="t53"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 52.5 && weather.currentTemperature < 53.5 ]]></expr>
+			<expr name="t54"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 53.5 && weather.currentTemperature < 54.5 ]]></expr>
+			<expr name="t55"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 54.5 ]]></expr>
+			</exprs>
+		<compare expr="t-40">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m40.png"/>
+			</part>
+		</compare>
+		<compare expr="t-39">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m39.png"/>
+			</part>
+		</compare>
+		<compare expr="t-38">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m38.png"/>
+			</part>
+		</compare>
+		<compare expr="t-37">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m37.png"/>
+			</part>
+		</compare>
+		<compare expr="t-36">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m36.png"/>
+			</part>
+		</compare>
+		<compare expr="t-35">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m35.png"/>
+			</part>
+		</compare>
+		<compare expr="t-34">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m34.png"/>
+			</part>
+		</compare>
+		<compare expr="t-33">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m33.png"/>
+			</part>
+		</compare>
+		<compare expr="t-32">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m32.png"/>
+			</part>
+		</compare>
+		<compare expr="t-31">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m31.png"/>
+			</part>
+		</compare>
+		<compare expr="t-30">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m30.png"/>
+			</part>
+		</compare>
+		<compare expr="t-29">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m29.png"/>
+			</part>
+		</compare>
+		<compare expr="t-28">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m28.png"/>
+			</part>
+		</compare>
+		<compare expr="t-27">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m27.png"/>
+			</part>
+		</compare>
+		<compare expr="t-26">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m26.png"/>
+			</part>
+		</compare>
+		<compare expr="t-25">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m25.png"/>
+			</part>
+		</compare>
+		<compare expr="t-24">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m24.png"/>
+			</part>
+		</compare>
+		<compare expr="t-23">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m23.png"/>
+			</part>
+		</compare>
+		<compare expr="t-22">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m22.png"/>
+			</part>
+		</compare>
+		<compare expr="t-21">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m21.png"/>
+			</part>
+		</compare>
+		<compare expr="t-20">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m20.png"/>
+			</part>
+		</compare>
+		<compare expr="t-19">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m19.png"/>
+			</part>
+		</compare>
+		<compare expr="t-18">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m18.png"/>
+			</part>
+		</compare>
+		<compare expr="t-17">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m17.png"/>
+			</part>
+		</compare>
+		<compare expr="t-16">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m16.png"/>
+			</part>
+		</compare>
+		<compare expr="t-15">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m15.png"/>
+			</part>
+		</compare>
+		<compare expr="t-14">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m14.png"/>
+			</part>
+		</compare>
+		<compare expr="t-13">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m13.png"/>
+			</part>
+		</compare>
+		<compare expr="t-12">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m12.png"/>
+			</part>
+		</compare>
+		<compare expr="t-11">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m11.png"/>
+			</part>
+		</compare>
+		<compare expr="t-10">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m10.png"/>
+			</part>
+		</compare>
+		<compare expr="t-9">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m09.png"/>
+			</part>
+		</compare>
+		<compare expr="t-8">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m08.png"/>
+			</part>
+		</compare>
+		<compare expr="t-7">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m07.png"/>
+			</part>
+		</compare>
+		<compare expr="t-6">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m06.png"/>
+			</part>
+		</compare>
+		<compare expr="t-5">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m05.png"/>
+			</part>
+		</compare>
+		<compare expr="t-4">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m04.png"/>
+			</part>
+		</compare>
+		<compare expr="t-3">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m03.png"/>
+			</part>
+		</compare>
+		<compare expr="t-2">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m02.png"/>
+			</part>
+		</compare>
+		<compare expr="t-1">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m01.png"/>
+			</part>
+		</compare>
+		<compare expr="t0">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p00.png"/>
+			</part>
+		</compare>
+		<compare expr="t1">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p01.png"/>
+			</part>
+		</compare>
+		<compare expr="t2">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p02.png"/>
+			</part>
+		</compare>
+		<compare expr="t3">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p03.png"/>
+			</part>
+		</compare>
+		<compare expr="t4">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p04.png"/>
+			</part>
+		</compare>
+		<compare expr="t5">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p05.png"/>
+			</part>
+		</compare>
+		<compare expr="t6">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p06.png"/>
+			</part>
+		</compare>
+		<compare expr="t7">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p07.png"/>
+			</part>
+		</compare>
+		<compare expr="t8">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p08.png"/>
+			</part>
+		</compare>
+		<compare expr="t9">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p09.png"/>
+			</part>
+		</compare>
+		<compare expr="t10">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p10.png"/>
+			</part>
+		</compare>
+		<compare expr="t11">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p11.png"/>
+			</part>
+		</compare>
+		<compare expr="t12">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p12.png"/>
+			</part>
+		</compare>
+		<compare expr="t13">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p13.png"/>
+			</part>
+		</compare>
+		<compare expr="t14">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p14.png"/>
+			</part>
+		</compare>
+		<compare expr="t15">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p15.png"/>
+			</part>
+		</compare>
+		<compare expr="t16">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p16.png"/>
+			</part>
+		</compare>
+		<compare expr="t17">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p17.png"/>
+			</part>
+		</compare>
+		<compare expr="t18">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p18.png"/>
+			</part>
+		</compare>
+		<compare expr="t19">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p19.png"/>
+			</part>
+		</compare>
+		<compare expr="t20">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p20.png"/>
+			</part>
+		</compare>
+		<compare expr="t21">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p21.png"/>
+			</part>
+		</compare>
+		<compare expr="t22">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p22.png"/>
+			</part>
+		</compare>
+		<compare expr="t23">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p23.png"/>
+			</part>
+		</compare>
+		<compare expr="t24">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p24.png"/>
+			</part>
+		</compare>
+		<compare expr="t25">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p25.png"/>
+			</part>
+		</compare>
+		<compare expr="t26">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p26.png"/>
+			</part>
+		</compare>
+		<compare expr="t27">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p27.png"/>
+			</part>
+		</compare>
+		<compare expr="t28">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p28.png"/>
+			</part>
+		</compare>
+		<compare expr="t29">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p29.png"/>
+			</part>
+		</compare>
+		<compare expr="t30">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p30.png"/>
+			</part>
+		</compare>
+		<compare expr="t31">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p31.png"/>
+			</part>
+		</compare>
+		<compare expr="t32">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p32.png"/>
+			</part>
+		</compare>
+		<compare expr="t33">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p33.png"/>
+			</part>
+		</compare>
+		<compare expr="t34">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p34.png"/>
+			</part>
+		</compare>
+		<compare expr="t35">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p35.png"/>
+			</part>
+		</compare>
+		<compare expr="t36">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p36.png"/>
+			</part>
+		</compare>
+		<compare expr="t37">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p37.png"/>
+			</part>
+		</compare>
+		<compare expr="t38">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p38.png"/>
+			</part>
+		</compare>
+		<compare expr="t39">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p39.png"/>
+			</part>
+		</compare>
+		<compare expr="t40">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p40.png"/>
+			</part>
+		</compare>
+		<compare expr="t41">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p41.png"/>
+			</part>
+		</compare>
+		<compare expr="t42">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p42.png"/>
+			</part>
+		</compare>
+		<compare expr="t43">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p43.png"/>
+			</part>
+		</compare>
+		<compare expr="t44">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p44.png"/>
+			</part>
+		</compare>
+		<compare expr="t45">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p45.png"/>
+			</part>
+		</compare>
+		<compare expr="t46">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p46.png"/>
+			</part>
+		</compare>
+		<compare expr="t47">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p47.png"/>
+			</part>
+		</compare>
+		<compare expr="t48">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p48.png"/>
+			</part>
+		</compare>
+		<compare expr="t49">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p49.png"/>
+			</part>
+		</compare>
+		<compare expr="t50">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p50.png"/>
+			</part>
+		</compare>
+		<compare expr="t51">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p51.png"/>
+			</part>
+		</compare>
+		<compare expr="t52">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p52.png"/>
+			</part>
+		</compare>
+		<compare expr="t53">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p53.png"/>
+			</part>
+		</compare>
+		<compare expr="t54">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p54.png"/>
+			</part>
+		</compare>
+		<compare expr="t55">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p55.png"/>
+			</part>
+		</compare>
+		</condition>
+	</group>
 		<group name="petals" x="0" y="0" width="360" height="360">
 			<part type="image" x="0" y="0" width="360" height="360">
 				<image-set delay="100" repeat="true" delay_repeat="0">
@@ -497,5 +1153,661 @@
 				</image>
 			</part>
 		</group>
+		<group name="weekday" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="dayOfWeek">
+					<compare eq="1"><image filepath="R01/wd_0.png"/></compare>
+					<compare eq="2"><image filepath="R01/wd_1.png"/></compare>
+					<compare eq="3"><image filepath="R01/wd_2.png"/></compare>
+					<compare eq="4"><image filepath="R01/wd_3.png"/></compare>
+					<compare eq="5"><image filepath="R01/wd_4.png"/></compare>
+					<compare eq="6"><image filepath="R01/wd_5.png"/></compare>
+					<compare eq="7"><image filepath="R01/wd_6.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+		<group name="month" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="month">
+					<compare eq="1"><image filepath="R01/mon_01.png"/></compare>
+					<compare eq="2"><image filepath="R01/mon_02.png"/></compare>
+					<compare eq="3"><image filepath="R01/mon_03.png"/></compare>
+					<compare eq="4"><image filepath="R01/mon_04.png"/></compare>
+					<compare eq="5"><image filepath="R01/mon_05.png"/></compare>
+					<compare eq="6"><image filepath="R01/mon_06.png"/></compare>
+					<compare eq="7"><image filepath="R01/mon_07.png"/></compare>
+					<compare eq="8"><image filepath="R01/mon_08.png"/></compare>
+					<compare eq="9"><image filepath="R01/mon_09.png"/></compare>
+					<compare eq="10"><image filepath="R01/mon_10.png"/></compare>
+					<compare eq="11"><image filepath="R01/mon_11.png"/></compare>
+					<compare eq="12"><image filepath="R01/mon_12.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+		<group name="day" x="0" y="0" width="360" height="360">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image>
+					<condition source="day">
+					<compare eq="1"><image filepath="R01/day_01.png"/></compare>
+					<compare eq="2"><image filepath="R01/day_02.png"/></compare>
+					<compare eq="3"><image filepath="R01/day_03.png"/></compare>
+					<compare eq="4"><image filepath="R01/day_04.png"/></compare>
+					<compare eq="5"><image filepath="R01/day_05.png"/></compare>
+					<compare eq="6"><image filepath="R01/day_06.png"/></compare>
+					<compare eq="7"><image filepath="R01/day_07.png"/></compare>
+					<compare eq="8"><image filepath="R01/day_08.png"/></compare>
+					<compare eq="9"><image filepath="R01/day_09.png"/></compare>
+					<compare eq="10"><image filepath="R01/day_10.png"/></compare>
+					<compare eq="11"><image filepath="R01/day_11.png"/></compare>
+					<compare eq="12"><image filepath="R01/day_12.png"/></compare>
+					<compare eq="13"><image filepath="R01/day_13.png"/></compare>
+					<compare eq="14"><image filepath="R01/day_14.png"/></compare>
+					<compare eq="15"><image filepath="R01/day_15.png"/></compare>
+					<compare eq="16"><image filepath="R01/day_16.png"/></compare>
+					<compare eq="17"><image filepath="R01/day_17.png"/></compare>
+					<compare eq="18"><image filepath="R01/day_18.png"/></compare>
+					<compare eq="19"><image filepath="R01/day_19.png"/></compare>
+					<compare eq="20"><image filepath="R01/day_20.png"/></compare>
+					<compare eq="21"><image filepath="R01/day_21.png"/></compare>
+					<compare eq="22"><image filepath="R01/day_22.png"/></compare>
+					<compare eq="23"><image filepath="R01/day_23.png"/></compare>
+					<compare eq="24"><image filepath="R01/day_24.png"/></compare>
+					<compare eq="25"><image filepath="R01/day_25.png"/></compare>
+					<compare eq="26"><image filepath="R01/day_26.png"/></compare>
+					<compare eq="27"><image filepath="R01/day_27.png"/></compare>
+					<compare eq="28"><image filepath="R01/day_28.png"/></compare>
+					<compare eq="29"><image filepath="R01/day_29.png"/></compare>
+					<compare eq="30"><image filepath="R01/day_30.png"/></compare>
+					<compare eq="31"><image filepath="R01/day_31.png"/></compare>
+					</condition>
+				</image>
+			</part>
+		</group>
+	<group name="temp" x="0" y="0" width="360" height="360">
+		<condition expr="true">
+			<exprs>
+			<expr name="t-40"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature < -39.5 ]]></expr>
+			<expr name="t-39"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -39.5 && weather.currentTemperature < -38.5 ]]></expr>
+			<expr name="t-38"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -38.5 && weather.currentTemperature < -37.5 ]]></expr>
+			<expr name="t-37"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -37.5 && weather.currentTemperature < -36.5 ]]></expr>
+			<expr name="t-36"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -36.5 && weather.currentTemperature < -35.5 ]]></expr>
+			<expr name="t-35"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -35.5 && weather.currentTemperature < -34.5 ]]></expr>
+			<expr name="t-34"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -34.5 && weather.currentTemperature < -33.5 ]]></expr>
+			<expr name="t-33"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -33.5 && weather.currentTemperature < -32.5 ]]></expr>
+			<expr name="t-32"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -32.5 && weather.currentTemperature < -31.5 ]]></expr>
+			<expr name="t-31"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -31.5 && weather.currentTemperature < -30.5 ]]></expr>
+			<expr name="t-30"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -30.5 && weather.currentTemperature < -29.5 ]]></expr>
+			<expr name="t-29"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -29.5 && weather.currentTemperature < -28.5 ]]></expr>
+			<expr name="t-28"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -28.5 && weather.currentTemperature < -27.5 ]]></expr>
+			<expr name="t-27"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -27.5 && weather.currentTemperature < -26.5 ]]></expr>
+			<expr name="t-26"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -26.5 && weather.currentTemperature < -25.5 ]]></expr>
+			<expr name="t-25"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -25.5 && weather.currentTemperature < -24.5 ]]></expr>
+			<expr name="t-24"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -24.5 && weather.currentTemperature < -23.5 ]]></expr>
+			<expr name="t-23"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -23.5 && weather.currentTemperature < -22.5 ]]></expr>
+			<expr name="t-22"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -22.5 && weather.currentTemperature < -21.5 ]]></expr>
+			<expr name="t-21"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -21.5 && weather.currentTemperature < -20.5 ]]></expr>
+			<expr name="t-20"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -20.5 && weather.currentTemperature < -19.5 ]]></expr>
+			<expr name="t-19"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -19.5 && weather.currentTemperature < -18.5 ]]></expr>
+			<expr name="t-18"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -18.5 && weather.currentTemperature < -17.5 ]]></expr>
+			<expr name="t-17"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -17.5 && weather.currentTemperature < -16.5 ]]></expr>
+			<expr name="t-16"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -16.5 && weather.currentTemperature < -15.5 ]]></expr>
+			<expr name="t-15"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -15.5 && weather.currentTemperature < -14.5 ]]></expr>
+			<expr name="t-14"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -14.5 && weather.currentTemperature < -13.5 ]]></expr>
+			<expr name="t-13"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -13.5 && weather.currentTemperature < -12.5 ]]></expr>
+			<expr name="t-12"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -12.5 && weather.currentTemperature < -11.5 ]]></expr>
+			<expr name="t-11"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -11.5 && weather.currentTemperature < -10.5 ]]></expr>
+			<expr name="t-10"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -10.5 && weather.currentTemperature < -9.5 ]]></expr>
+			<expr name="t-9"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -9.5 && weather.currentTemperature < -8.5 ]]></expr>
+			<expr name="t-8"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -8.5 && weather.currentTemperature < -7.5 ]]></expr>
+			<expr name="t-7"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -7.5 && weather.currentTemperature < -6.5 ]]></expr>
+			<expr name="t-6"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -6.5 && weather.currentTemperature < -5.5 ]]></expr>
+			<expr name="t-5"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -5.5 && weather.currentTemperature < -4.5 ]]></expr>
+			<expr name="t-4"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -4.5 && weather.currentTemperature < -3.5 ]]></expr>
+			<expr name="t-3"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -3.5 && weather.currentTemperature < -2.5 ]]></expr>
+			<expr name="t-2"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -2.5 && weather.currentTemperature < -1.5 ]]></expr>
+			<expr name="t-1"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -1.5 && weather.currentTemperature < -0.5 ]]></expr>
+			<expr name="t0"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= -0.5 && weather.currentTemperature < 0.5 ]]></expr>
+			<expr name="t1"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 0.5 && weather.currentTemperature < 1.5 ]]></expr>
+			<expr name="t2"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 1.5 && weather.currentTemperature < 2.5 ]]></expr>
+			<expr name="t3"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 2.5 && weather.currentTemperature < 3.5 ]]></expr>
+			<expr name="t4"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 3.5 && weather.currentTemperature < 4.5 ]]></expr>
+			<expr name="t5"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 4.5 && weather.currentTemperature < 5.5 ]]></expr>
+			<expr name="t6"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 5.5 && weather.currentTemperature < 6.5 ]]></expr>
+			<expr name="t7"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 6.5 && weather.currentTemperature < 7.5 ]]></expr>
+			<expr name="t8"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 7.5 && weather.currentTemperature < 8.5 ]]></expr>
+			<expr name="t9"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 8.5 && weather.currentTemperature < 9.5 ]]></expr>
+			<expr name="t10"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 9.5 && weather.currentTemperature < 10.5 ]]></expr>
+			<expr name="t11"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 10.5 && weather.currentTemperature < 11.5 ]]></expr>
+			<expr name="t12"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 11.5 && weather.currentTemperature < 12.5 ]]></expr>
+			<expr name="t13"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 12.5 && weather.currentTemperature < 13.5 ]]></expr>
+			<expr name="t14"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 13.5 && weather.currentTemperature < 14.5 ]]></expr>
+			<expr name="t15"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 14.5 && weather.currentTemperature < 15.5 ]]></expr>
+			<expr name="t16"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 15.5 && weather.currentTemperature < 16.5 ]]></expr>
+			<expr name="t17"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 16.5 && weather.currentTemperature < 17.5 ]]></expr>
+			<expr name="t18"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 17.5 && weather.currentTemperature < 18.5 ]]></expr>
+			<expr name="t19"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 18.5 && weather.currentTemperature < 19.5 ]]></expr>
+			<expr name="t20"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 19.5 && weather.currentTemperature < 20.5 ]]></expr>
+			<expr name="t21"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 20.5 && weather.currentTemperature < 21.5 ]]></expr>
+			<expr name="t22"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 21.5 && weather.currentTemperature < 22.5 ]]></expr>
+			<expr name="t23"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 22.5 && weather.currentTemperature < 23.5 ]]></expr>
+			<expr name="t24"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 23.5 && weather.currentTemperature < 24.5 ]]></expr>
+			<expr name="t25"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 24.5 && weather.currentTemperature < 25.5 ]]></expr>
+			<expr name="t26"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 25.5 && weather.currentTemperature < 26.5 ]]></expr>
+			<expr name="t27"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 26.5 && weather.currentTemperature < 27.5 ]]></expr>
+			<expr name="t28"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 27.5 && weather.currentTemperature < 28.5 ]]></expr>
+			<expr name="t29"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 28.5 && weather.currentTemperature < 29.5 ]]></expr>
+			<expr name="t30"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 29.5 && weather.currentTemperature < 30.5 ]]></expr>
+			<expr name="t31"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 30.5 && weather.currentTemperature < 31.5 ]]></expr>
+			<expr name="t32"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 31.5 && weather.currentTemperature < 32.5 ]]></expr>
+			<expr name="t33"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 32.5 && weather.currentTemperature < 33.5 ]]></expr>
+			<expr name="t34"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 33.5 && weather.currentTemperature < 34.5 ]]></expr>
+			<expr name="t35"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 34.5 && weather.currentTemperature < 35.5 ]]></expr>
+			<expr name="t36"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 35.5 && weather.currentTemperature < 36.5 ]]></expr>
+			<expr name="t37"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 36.5 && weather.currentTemperature < 37.5 ]]></expr>
+			<expr name="t38"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 37.5 && weather.currentTemperature < 38.5 ]]></expr>
+			<expr name="t39"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 38.5 && weather.currentTemperature < 39.5 ]]></expr>
+			<expr name="t40"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 39.5 && weather.currentTemperature < 40.5 ]]></expr>
+			<expr name="t41"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 40.5 && weather.currentTemperature < 41.5 ]]></expr>
+			<expr name="t42"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 41.5 && weather.currentTemperature < 42.5 ]]></expr>
+			<expr name="t43"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 42.5 && weather.currentTemperature < 43.5 ]]></expr>
+			<expr name="t44"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 43.5 && weather.currentTemperature < 44.5 ]]></expr>
+			<expr name="t45"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 44.5 && weather.currentTemperature < 45.5 ]]></expr>
+			<expr name="t46"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 45.5 && weather.currentTemperature < 46.5 ]]></expr>
+			<expr name="t47"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 46.5 && weather.currentTemperature < 47.5 ]]></expr>
+			<expr name="t48"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 47.5 && weather.currentTemperature < 48.5 ]]></expr>
+			<expr name="t49"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 48.5 && weather.currentTemperature < 49.5 ]]></expr>
+			<expr name="t50"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 49.5 && weather.currentTemperature < 50.5 ]]></expr>
+			<expr name="t51"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 50.5 && weather.currentTemperature < 51.5 ]]></expr>
+			<expr name="t52"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 51.5 && weather.currentTemperature < 52.5 ]]></expr>
+			<expr name="t53"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 52.5 && weather.currentTemperature < 53.5 ]]></expr>
+			<expr name="t54"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 53.5 && weather.currentTemperature < 54.5 ]]></expr>
+			<expr name="t55"><![CDATA[ _[weather.state] != 0 && weather.currentTemperature >= 54.5 ]]></expr>
+			</exprs>
+		<compare expr="t-40">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m40.png"/>
+			</part>
+		</compare>
+		<compare expr="t-39">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m39.png"/>
+			</part>
+		</compare>
+		<compare expr="t-38">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m38.png"/>
+			</part>
+		</compare>
+		<compare expr="t-37">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m37.png"/>
+			</part>
+		</compare>
+		<compare expr="t-36">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m36.png"/>
+			</part>
+		</compare>
+		<compare expr="t-35">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m35.png"/>
+			</part>
+		</compare>
+		<compare expr="t-34">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m34.png"/>
+			</part>
+		</compare>
+		<compare expr="t-33">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m33.png"/>
+			</part>
+		</compare>
+		<compare expr="t-32">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m32.png"/>
+			</part>
+		</compare>
+		<compare expr="t-31">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m31.png"/>
+			</part>
+		</compare>
+		<compare expr="t-30">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m30.png"/>
+			</part>
+		</compare>
+		<compare expr="t-29">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m29.png"/>
+			</part>
+		</compare>
+		<compare expr="t-28">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m28.png"/>
+			</part>
+		</compare>
+		<compare expr="t-27">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m27.png"/>
+			</part>
+		</compare>
+		<compare expr="t-26">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m26.png"/>
+			</part>
+		</compare>
+		<compare expr="t-25">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m25.png"/>
+			</part>
+		</compare>
+		<compare expr="t-24">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m24.png"/>
+			</part>
+		</compare>
+		<compare expr="t-23">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m23.png"/>
+			</part>
+		</compare>
+		<compare expr="t-22">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m22.png"/>
+			</part>
+		</compare>
+		<compare expr="t-21">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m21.png"/>
+			</part>
+		</compare>
+		<compare expr="t-20">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m20.png"/>
+			</part>
+		</compare>
+		<compare expr="t-19">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m19.png"/>
+			</part>
+		</compare>
+		<compare expr="t-18">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m18.png"/>
+			</part>
+		</compare>
+		<compare expr="t-17">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m17.png"/>
+			</part>
+		</compare>
+		<compare expr="t-16">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m16.png"/>
+			</part>
+		</compare>
+		<compare expr="t-15">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m15.png"/>
+			</part>
+		</compare>
+		<compare expr="t-14">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m14.png"/>
+			</part>
+		</compare>
+		<compare expr="t-13">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m13.png"/>
+			</part>
+		</compare>
+		<compare expr="t-12">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m12.png"/>
+			</part>
+		</compare>
+		<compare expr="t-11">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m11.png"/>
+			</part>
+		</compare>
+		<compare expr="t-10">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m10.png"/>
+			</part>
+		</compare>
+		<compare expr="t-9">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m09.png"/>
+			</part>
+		</compare>
+		<compare expr="t-8">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m08.png"/>
+			</part>
+		</compare>
+		<compare expr="t-7">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m07.png"/>
+			</part>
+		</compare>
+		<compare expr="t-6">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m06.png"/>
+			</part>
+		</compare>
+		<compare expr="t-5">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m05.png"/>
+			</part>
+		</compare>
+		<compare expr="t-4">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m04.png"/>
+			</part>
+		</compare>
+		<compare expr="t-3">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m03.png"/>
+			</part>
+		</compare>
+		<compare expr="t-2">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m02.png"/>
+			</part>
+		</compare>
+		<compare expr="t-1">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_m01.png"/>
+			</part>
+		</compare>
+		<compare expr="t0">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p00.png"/>
+			</part>
+		</compare>
+		<compare expr="t1">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p01.png"/>
+			</part>
+		</compare>
+		<compare expr="t2">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p02.png"/>
+			</part>
+		</compare>
+		<compare expr="t3">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p03.png"/>
+			</part>
+		</compare>
+		<compare expr="t4">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p04.png"/>
+			</part>
+		</compare>
+		<compare expr="t5">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p05.png"/>
+			</part>
+		</compare>
+		<compare expr="t6">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p06.png"/>
+			</part>
+		</compare>
+		<compare expr="t7">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p07.png"/>
+			</part>
+		</compare>
+		<compare expr="t8">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p08.png"/>
+			</part>
+		</compare>
+		<compare expr="t9">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p09.png"/>
+			</part>
+		</compare>
+		<compare expr="t10">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p10.png"/>
+			</part>
+		</compare>
+		<compare expr="t11">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p11.png"/>
+			</part>
+		</compare>
+		<compare expr="t12">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p12.png"/>
+			</part>
+		</compare>
+		<compare expr="t13">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p13.png"/>
+			</part>
+		</compare>
+		<compare expr="t14">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p14.png"/>
+			</part>
+		</compare>
+		<compare expr="t15">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p15.png"/>
+			</part>
+		</compare>
+		<compare expr="t16">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p16.png"/>
+			</part>
+		</compare>
+		<compare expr="t17">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p17.png"/>
+			</part>
+		</compare>
+		<compare expr="t18">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p18.png"/>
+			</part>
+		</compare>
+		<compare expr="t19">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p19.png"/>
+			</part>
+		</compare>
+		<compare expr="t20">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p20.png"/>
+			</part>
+		</compare>
+		<compare expr="t21">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p21.png"/>
+			</part>
+		</compare>
+		<compare expr="t22">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p22.png"/>
+			</part>
+		</compare>
+		<compare expr="t23">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p23.png"/>
+			</part>
+		</compare>
+		<compare expr="t24">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p24.png"/>
+			</part>
+		</compare>
+		<compare expr="t25">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p25.png"/>
+			</part>
+		</compare>
+		<compare expr="t26">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p26.png"/>
+			</part>
+		</compare>
+		<compare expr="t27">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p27.png"/>
+			</part>
+		</compare>
+		<compare expr="t28">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p28.png"/>
+			</part>
+		</compare>
+		<compare expr="t29">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p29.png"/>
+			</part>
+		</compare>
+		<compare expr="t30">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p30.png"/>
+			</part>
+		</compare>
+		<compare expr="t31">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p31.png"/>
+			</part>
+		</compare>
+		<compare expr="t32">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p32.png"/>
+			</part>
+		</compare>
+		<compare expr="t33">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p33.png"/>
+			</part>
+		</compare>
+		<compare expr="t34">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p34.png"/>
+			</part>
+		</compare>
+		<compare expr="t35">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p35.png"/>
+			</part>
+		</compare>
+		<compare expr="t36">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p36.png"/>
+			</part>
+		</compare>
+		<compare expr="t37">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p37.png"/>
+			</part>
+		</compare>
+		<compare expr="t38">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p38.png"/>
+			</part>
+		</compare>
+		<compare expr="t39">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p39.png"/>
+			</part>
+		</compare>
+		<compare expr="t40">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p40.png"/>
+			</part>
+		</compare>
+		<compare expr="t41">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p41.png"/>
+			</part>
+		</compare>
+		<compare expr="t42">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p42.png"/>
+			</part>
+		</compare>
+		<compare expr="t43">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p43.png"/>
+			</part>
+		</compare>
+		<compare expr="t44">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p44.png"/>
+			</part>
+		</compare>
+		<compare expr="t45">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p45.png"/>
+			</part>
+		</compare>
+		<compare expr="t46">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p46.png"/>
+			</part>
+		</compare>
+		<compare expr="t47">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p47.png"/>
+			</part>
+		</compare>
+		<compare expr="t48">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p48.png"/>
+			</part>
+		</compare>
+		<compare expr="t49">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p49.png"/>
+			</part>
+		</compare>
+		<compare expr="t50">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p50.png"/>
+			</part>
+		</compare>
+		<compare expr="t51">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p51.png"/>
+			</part>
+		</compare>
+		<compare expr="t52">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p52.png"/>
+			</part>
+		</compare>
+		<compare expr="t53">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p53.png"/>
+			</part>
+		</compare>
+		<compare expr="t54">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p54.png"/>
+			</part>
+		</compare>
+		<compare expr="t55">
+			<part type="image" x="0" y="0" width="360" height="360">
+				<image filepath="R01/temp_p55.png"/>
+			</part>
+		</compare>
+		</condition>
+	</group>
 	</groups>
 </watchface>

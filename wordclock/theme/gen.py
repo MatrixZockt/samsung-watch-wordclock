@@ -38,6 +38,89 @@ KANJI_INK = "#141414"    # behind the text, still readable
 HOUR_STYLE = dict(size=46, track=1, y=184)
 MIN_STYLE = dict(size=18, track=2, y=220)
 
+# --- the date strip --------------------------------------------------------
+# One ruled box at the bottom of the text block: `THU · NOV` in the same 11 px
+# tracked grey as IT IS, then the day number in white, inside the same 1 px
+# stroke the strip is drawn with. No divider between them -- the dot is the only
+# separator on the line; the number is held apart by its own cell width.
+#
+# The weekday and the month are two independent images (the engine keys one
+# image on one clock value), and their widths differ by a couple of pixels, so
+# every anchored edge is fixed in advance and the slack is pushed to ONE place:
+#
+#   THU          [drawn right-aligned to the dot]
+#   \u00b7            [static, in bg.png]
+#   NOV          [drawn right-aligned to the number cell]
+#   [26]         [number centred in its cell, flush with the block's right edge]
+#
+# Right-aligning the month keeps the gap into the number identical every day,
+# which is the edge the eye can check against the hour and minute above it; the
+# few pixels a short month gives back land next to the dot, where they read as
+# air at a separator rather than as a hole.
+DATE_STYLE = dict(size=11, track=3, ink="#8a8a8a", stroke="#4a4a4a",
+                  y=251, box_h=26, pad=8, num_cell=20, num_size=14,
+                  dot_arm=5, num_gap=6)
+MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP",
+          "OCT", "NOV", "DEC"]
+# The engine's condition sources, read off the slot's own ROM faces
+# (/usr/apps/com.samsung.watchface/shared/res/watchlist/*/watchface.xml):
+#
+#   day       1..31          galileo-r1 uses it as a rotation over 1..31
+#   dayOfWeek 1=Sun .. 7=Sat galileo-r1 compares eq 1..7, sun first
+#   month     1..12          not used by any stock face -- ours relies on it
+#
+# galileo-r1 also proves the element shape to copy: each value gets its own
+# <compare eq="N"><image filepath="..."/></compare>. Our first attempt keyed
+# them off <range start_value end_value> (the shape the hour/minute layers use)
+# and the weekday came out as MON whatever the day was, with the day number a
+# day behind -- so the weekday table is 1-based here, sun first, and the day
+# image for value N is day_NN.png with NN = N.
+SRC_WEEKDAY, SRC_MONTH, SRC_DAY = "dayOfWeek", "month", "day"
+
+# --- the temperature -------------------------------------------------------
+# Bottom-left, below the kanji column (善's ink ends at y 326, measured off
+# bg.png; the numeral's cap top lands at 326, so the two sit edge to edge).
+#
+# Every stock face renders its reading as ENGINE TEXT -- a core font in a
+# counting-number part -- which is why a stock face's temperature never shares
+# the typeface of its own numerals. Copied here, one system-font glyph would
+# land in a dial where every letter is drawn by this generator. So the reading
+# is drawn like everything else: one full 360x360 frame per whole degree,
+# picked by the engine's own expression conditions.
+#
+# The condition form is galileo-f2's weather complication, verbatim:
+#
+#   <condition expr="true"><exprs><expr name="..">CDATA</expr>..</exprs>
+#   <compare expr=".."><part .../></compare></condition>
+#
+# f2 leans on document order. Here the buckets are DISJOINT instead
+# (`>= n-0.5 && < n+0.5`), so evaluation order cannot matter -- and a float
+# reading rounds like a person would (-1.2 shows -1), because the bucket edges
+# sit at half degrees. `_[weather.state] != 0` guards the no-info case: without
+# it a missing reading (temperature 0) would claim "0°". The 999 sentinel falls
+# into no bucket, so "check your phone" simply draws nothing.
+#
+# These frames are static art: a weather change repaints one of them, so they
+# add no redraws to the petal strip's budget.
+# Position: centred, 30 px, baseline 54 -- the top of the dial, above 改.
+#
+# The kanji decides where the top can hold text: 改's upper diagonal reaches
+# y 60 at x 158-167, so a centred reading (which spans roughly x 142..218 at
+# its widest) has to end above y 56 to clear it. Baseline 54 therefore puts the
+# numeral's top corners 27 px from the rim -- the same clearance IT IS keeps on
+# the right (26 px) -- and leaves the stroke 10 px below it.
+#
+# Measured, not eyeballed: `tools/face-preview.py --bezel` clips to r=180, and
+# the square canvas is a lie about every edge. The earlier corner placements
+# (x 126 / baseline 348) showed 5 px on the square and read as crowding the
+# bezel the moment the disc was masked.
+TEMP_STYLE = dict(size=30, x=180, y=54, ink="#8a8a8a", track=1,
+                  anchor="middle", lo=-40,
+                  hi=55)   # whole degrees; one frame each
+WEEKDAY_NAMES = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+WEEKDAY_BASE = 1          # the value `dayOfWeek` reports for the first name
+MONTH_BASE = 1            # the value `month` reports for JAN
+
 # The label above the hour. Tracking inside the words, an explicit word gap
 # so "IT" and "IS" are one phrase, not four floating letters.
 IT_TEXT = "IT IS"
@@ -47,13 +130,25 @@ HOURS = ["TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE",
          "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN"]
 
 # --- spirit blossom petals -------------------------------------------------
-# The engine has no animation: it swaps a whole image when a clock value
-# changes. `second` is a valid source (stock faces use it), so 60 frames give
-# one frame per second. Petals drift a pixel or two per second, which reads as
-# a slow fall rather than a stutter, and they exist ONLY in the normal groups —
-# the ambient (always-on) groups never reference them, so AOD stays clean.
-PETAL_FRAMES = 300        # one animation loop, played by <image-set>
-PETAL_FPS = 10            # 100 ms per frame: real motion, not a slideshow
+# The engine has no animation of its own: it decodes a fresh 360x360 image and
+# composites it on every <image-set> frame, so the frame rate is paid in draw
+# calls, not in a cheap timer. 10 fps is the rate the drift actually reads
+# smoothly at (at 3 fps the step is 5.5-9.9 px per frame, up to 108% of a near
+# petal's own height, which reads as stepping rather than flow).
+#
+# The cost is bounded to the dial being on, which is why 10 fps is acceptable:
+#
+#   * the petals exist ONLY in the normal groups -- the ambient (always-on)
+#     groups never reference a single petal frame, so AOD draws nothing of them;
+#   * with the panel dark the foreground app is suspended (that is what the
+#     face does to whatever is in front), so the image-set stops with it;
+#   * when another face or an app is on screen this slot is not composed at all.
+#
+# So the redraws are paid exactly while someone is looking at the dial. What is
+# NOT measured is what that costs in mA: the 3 fps and 10 fps strips were never
+# compared on the battery report.
+PETAL_FPS = 10            # 100 ms per frame
+PETAL_FRAMES = 300        # 300 frames / 10 fps = the same 30 s loop
 PETAL_LOOP = PETAL_FRAMES / PETAL_FPS      # 30 s
 
 # Palettes follow real sakura colouring: a white throat, pink blush through
@@ -168,9 +263,9 @@ def petal_sprite(x, y, size, alpha, tilt, palette, accent):
 
 
 def petal_layer(frame):
-    """One frame of drifting blossoms, as a 10 fps film strip.
+    """One frame of drifting blossoms, as the 3 fps film strip.
 
-    The engine plays these with <image-set delay="100">, so this is real
+    The engine plays these with <image-set delay="333">, so this is real
     motion, not one image per clock tick. Each petal falls at its own speed (a
     whole number of crossings per loop), drifts left, sways and tilts; all
     three motions complete a whole number of cycles per loop, so the last frame
@@ -282,7 +377,97 @@ def ink_box(out, body):
     return x, y, x + w, y + h
 
 
-def static_layer(label_box):
+def date_box(out):
+    """Geometry of the date strip, measured from the real glyphs.
+
+    Returned once and reused for the static box, the dot and every date image,
+    so nothing can drift out of alignment with the cell it sits in.
+    """
+    s = DATE_STYLE
+    wd_w = max(ink_box(out, text(0, s["y"], w, s["size"], "#ffffff",
+                             s["track"], anchor="start"))[2] for w in WEEKDAY_NAMES)
+    mo_w = max(ink_box(out, text(0, s["y"], m, s["size"], "#ffffff",
+                             s["track"], anchor="start"))[2] for m in MONTHS)
+    dot_w = ink_box(out, text(0, s["y"], "\u00b7", s["size"], "#ffffff",
+                             s["track"], anchor="start"))[2]
+    # Anchors, right to left: the number cell sits on the block's right edge;
+    # the month ends a fixed gap before it; the dot a fixed gap before the
+    # widest month; the weekday a fixed gap before the dot.
+    num_left = RIGHT - s["num_cell"]
+    mo_right = num_left - s["num_gap"]
+    # The month is centred in a cell of the widest month's width, so its few
+    # pixels of slack split evenly either side of it: half shows as air after
+    # the dot, half as air before the number. Pushing all of it to one side made
+    # the dot look glued to the weekday.
+    mo_c = mo_right - mo_w / 2.0
+    dot_c = mo_right - mo_w - s["dot_arm"] - dot_w / 2.0
+    wd_right = dot_c - dot_w / 2.0 - s["dot_arm"]
+    x = wd_right - wd_w - s["pad"]
+    total = RIGHT - x
+    top = s["y"] - (s["box_h"] - s["num_size"]) - 5   # caps centred in the cell
+    num_c = num_left + s["num_cell"] / 2.0
+    num_y = top + s["box_h"] / 2.0 + s["num_size"] * 0.36
+    return dict(x=x, top=top, total=total, wd_right=wd_right, dot_c=dot_c,
+                mo_c=mo_c, num_c=num_c, num_y=num_y)
+
+
+def temp_label(t):
+    """-3 reads as U+2212 + 3 + degree: a real minus, not a hyphen."""
+    return ("\u2212" + str(-t) if t < 0 else str(t)) + "\u00b0"
+
+
+def temp_name(t):
+    return "temp_m%02d.png" % -t if t < 0 else "temp_p%02d.png" % t
+
+
+def temp_expr(t):
+    """One disjoint half-degree bucket, so order and floats both behave."""
+    v = "weather.currentTemperature"
+    if t == TEMP_STYLE["lo"]:
+        cond = "%s < %.1f" % (v, t + 0.5)
+    elif t == TEMP_STYLE["hi"]:
+        cond = "%s >= %.1f" % (v, t - 0.5)
+    else:
+        cond = "%s >= %.1f && %s < %.1f" % (v, t - 0.5, v, t + 0.5)
+    return "_[weather.state] != 0 && " + cond
+
+
+def temp_layer(t):
+    s = TEMP_STYLE
+    return text(s["x"], s["y"], temp_label(t), s["size"], s["ink"],
+                s["track"], anchor=s["anchor"])
+
+
+def temperature_group():
+    """The reading, as one condition selecting one of the baked frames."""
+    s = TEMP_STYLE
+    exprs = "\n".join('\t\t\t<expr name="t%d"><![CDATA[ %s ]]></expr>'
+                      % (t, temp_expr(t))
+                      for t in range(s["lo"], s["hi"] + 1))
+    cmps = "\n".join(
+        '\t\t<compare expr="t%d">\n'
+        '\t\t\t<part type="image" x="0" y="0" width="360" height="360">\n'
+        '\t\t\t\t<image filepath="%s%s"/>\n'
+        '\t\t\t</part>\n\t\t</compare>' % (t, PREFIX, temp_name(t))
+        for t in range(s["lo"], s["hi"] + 1))
+    return ('\t<group name="temp" x="0" y="0" width="360" height="360">\n'
+            '\t\t<condition expr="true">\n\t\t\t<exprs>\n' + exprs +
+            '\n\t\t\t</exprs>\n' + cmps + '\n\t\t</condition>\n\t</group>\n')
+
+
+def date_frame(box):
+    """The ruled box and the dot: the two parts that never change."""
+    s = DATE_STYLE
+    return "".join([
+        f'<rect x="{box["x"]}" y="{box["top"]}" width="{box["total"]}" '
+        f'height="{s["box_h"]}" fill="none" stroke="{s["stroke"]}" '
+        f'stroke-width="1"/>',
+        text(box["dot_c"], s["y"], "\u00b7", s["size"], s["ink"], 0,
+             anchor="middle"),
+    ])
+
+
+def static_layer(label_box, date):
     """Everything that never changes."""
     x0, _, _, y1 = label_box
     return "".join([
@@ -291,7 +476,40 @@ def static_layer(label_box):
         it_is(),
         # thin rule sitting just under the measured IT IS ink
         hairline(x0 - 1, y1 + 3, RIGHT),  # thin rule just under the measured ink
+        date_frame(date),
     ])
+
+
+def date_groups(date):
+    """The three date images as <compare eq> tables, the way the ROM does it.
+
+    Each <part> is keyed on one clock value, so the strip is three independent
+    images stacked: the weekday, the month and the day number.
+    """
+
+    def part(name, src, pairs):
+        body = "\n".join(
+            '\t\t\t\t\t<compare eq="%d"><image filepath="%s%s"/></compare>'
+            % (value, PREFIX, fname) for value, fname in pairs)
+        return f'''\t\t<group name="{name}" x="0" y="0" width="360" height="360">
+\t\t\t<part type="image" x="0" y="0" width="360" height="360">
+\t\t\t\t<image>
+\t\t\t\t\t<condition source="{src}">
+{body}
+\t\t\t\t\t</condition>
+\t\t\t\t</image>
+\t\t\t</part>
+\t\t</group>
+'''
+
+    weekdays = [(WEEKDAY_BASE + i, "wd_%d.png" % i)
+                for i in range(len(WEEKDAY_NAMES))]
+    months = [(MONTH_BASE + i, "mon_%02d.png" % (i + 1))
+              for i in range(len(MONTHS))]
+    days = [(d, "day_%02d.png" % d) for d in range(1, 32)]
+    return (part("weekday", SRC_WEEKDAY, weekdays) +
+            part("month", SRC_MONTH, months) +
+            part("day", SRC_DAY, days))
 
 
 def main():
@@ -299,9 +517,26 @@ def main():
         os.path.dirname(os.path.abspath(__file__)), "out", FACE_ID)
     os.makedirs(out, exist_ok=True)
 
-    # static background (the label is measured first so the rule can sit tight)
+    # static background (the label is measured first so the rule can sit tight,
+    # and the date strip's cells are measured before its box is drawn)
     label_box = ink_box(out, it_is())
-    render("bg.png", out, static_layer(label_box))
+    date = date_box(out)
+    render("bg.png", out, static_layer(label_box, date))
+
+    # date layers: one image per weekday, month and day number
+    ds = DATE_STYLE
+    for i, name in enumerate(WEEKDAY_NAMES):
+        render("wd_%d.png" % i, out,
+               text(date["wd_right"], ds["y"], name, ds["size"], ds["ink"],
+                    ds["track"], anchor="end"), background=False)
+    for i, name in enumerate(MONTHS):
+        render("mon_%02d.png" % (i + 1), out,
+               text(date["mo_c"], ds["y"], name, ds["size"], ds["ink"],
+                    ds["track"], anchor="middle"), background=False)
+    for d in range(1, 32):
+        render("day_%02d.png" % d, out,
+               text(date["num_c"], date["num_y"], str(d), ds["num_size"],
+                    "#ffffff", 0, anchor="middle"), background=False)
 
     # hour layer
     for h, word in enumerate(HOURS):
@@ -317,6 +552,16 @@ def main():
                     "#ffffff", MIN_STYLE["track"]),
                background=False)
 
+    # temperature: one transparent frame per whole degree, on the full canvas
+    # so the numeral lands where the mock measured it rather than where a part
+    # offset puts it
+    for old in os.listdir(out):
+        if old.startswith("temp_") and old.endswith(".png"):
+            os.unlink(os.path.join(out, old))
+    ts = TEMP_STYLE
+    for t in range(ts["lo"], ts["hi"] + 1):
+        render(temp_name(t), out, temp_layer(t), background=False)
+
     # petal film strip: one image per animation frame, transparent overlay
     for old in os.listdir(out):
         if old.startswith("petals_") and old.endswith(".png"):
@@ -324,12 +569,19 @@ def main():
     for s in range(PETAL_FRAMES):
         render("petals_%03d.png" % s, out, petal_layer(s), background=False)
 
-    # picker preview: 10:10
+    # picker preview: 10:10 with a fixed date, so the thumbnail shows the strip
     render("_preview.png", out,
            text(RIGHT, HOUR_STYLE["y"], HOURS[10], HOUR_STYLE["size"],
                 "#ffffff", HOUR_STYLE["track"]) +
            text(RIGHT, MIN_STYLE["y"], minute_words(10), MIN_STYLE["size"],
-                "#ffffff", MIN_STYLE["track"]))
+                "#ffffff", MIN_STYLE["track"]) +
+           text(date["wd_right"], ds["y"], "THU", ds["size"], ds["ink"],
+                ds["track"], anchor="end") +
+           text(date["mo_c"], ds["y"], "NOV", ds["size"], ds["ink"],
+                ds["track"], anchor="middle") +
+           text(date["num_c"], date["num_y"], "26", ds["num_size"],
+                "#ffffff", 0, anchor="middle") +
+           temp_layer(-1))   # the strip's thumbnail still needs a reading
     subprocess.run(["magick", os.path.join(out, "bg.png"),
                     os.path.join(out, "_preview.png"), "-composite",
                     os.path.join(out, FACE_ID + ".png")], check=True)
@@ -343,7 +595,7 @@ def main():
         % (h, h + 1, PREFIX, h) for h in range(12))
     # <image-set> is what the stock faces use for real animation: the engine
     # plays these itself at `delay` ms per frame, independent of the 1 Hz clock
-    # tick. 300 x 100 ms = a 30 s loop.
+    # tick. 90 x 333 ms = a 30 s loop, at 3 redraws per second instead of 10.
     petal_frames = "\n".join(
         '\t\t\t\t\t<image filepath="%spetals_%03d.png"/>' % (PREFIX, s)
         for s in range(PETAL_FRAMES))
@@ -358,6 +610,9 @@ def main():
 \t\t\t</part>
 \t\t</group>
 '''
+
+    date_groups_xml = date_groups(date)
+    temp_xml = temperature_group()
 
     def groups(attr, petals=True):
         return f'''\t<groups{attr}>
@@ -384,7 +639,7 @@ def main():
 \t\t\t\t</image>
 \t\t\t</part>
 \t\t</group>
-{petal_group if petals else ""}\t</groups>'''
+{date_groups_xml}{temp_xml}{petal_group if petals else ""}\t</groups>'''
 
     xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <watchface>
