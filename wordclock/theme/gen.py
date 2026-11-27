@@ -420,39 +420,56 @@ def temp_name(t):
     return "temp_m%02d.png" % -t if t < 0 else "temp_p%02d.png" % t
 
 
-def temp_expr(t):
-    """One disjoint half-degree bucket, so order and floats both behave."""
-    v = "weather.currentTemperature"
-    if t == TEMP_STYLE["lo"]:
-        cond = "%s < %.1f" % (v, t + 0.5)
-    elif t == TEMP_STYLE["hi"]:
-        cond = "%s >= %.1f" % (v, t - 0.5)
-    else:
-        cond = "%s >= %.1f && %s < %.1f" % (v, t - 0.5, v, t + 0.5)
-    return "_[weather.state] != 0 && " + cond
-
-
 def temp_layer(t):
     s = TEMP_STYLE
     return text(s["x"], s["y"], temp_label(t), s["size"], s["ink"],
                 s["track"], anchor=s["anchor"])
 
 
+# --- asking the engine for weather ----------------------------------------
+# Measured on the device, twice:
+#
+#   * a stock face's complication shows the real reading at the same moment
+#     this face draws 0deg, so the watch has weather and the engine has it too;
+#   * a probe part conditioned on `weather.type` changed nothing -- the record
+#     the CDATA expressions see stayed at its defaults (valid state, 0 degrees).
+#
+# So the expressions are not the road. The parts that DO move with weather in
+# every stock face are `source` parts: `<condition source="weather.type">` for
+# the icon, `<format source="weather.currentTemperature"/>` for the number.
+# That is also how this face's hour and minute layers work -- `<condition
+# source="hour0-11"><range .../>` -- and they have never been wrong.
+#
+# The reading therefore uses a source part now, with one integer range per
+# degree (the same half-open shape as the hour ranges: start inclusive, end
+# exclusive). The open ranges at both ends catch anything outside the table.
+# `weather.currentTemperature` is whole degrees, so ranges and not .5 buckets:
+# -4 is the range [-4, -3), which is what the Weather app itself displays.
+WEATHER_TEXT = (
+    '\t\t<group name="temp" x="0" y="0" width="360" height="360">\n'
+    '\t\t\t<part type="image" x="0" y="0" width="360" height="360">\n'
+    '\t\t\t\t<image>\n'
+    '\t\t\t\t\t<condition source="weather.currentTemperature">\n'
+    '{ranges}\n'
+    '\t\t\t\t\t</condition>\n'
+    '\t\t\t\t</image>\n'
+    '\t\t\t</part>\n'
+    '\t\t</group>\n')
+
+
 def temperature_group():
-    """The reading, as one condition selecting one of the baked frames."""
+    """The reading, as one range table over the engine's own weather source."""
     s = TEMP_STYLE
-    exprs = "\n".join('\t\t\t<expr name="t%d"><![CDATA[ %s ]]></expr>'
-                      % (t, temp_expr(t))
-                      for t in range(s["lo"], s["hi"] + 1))
-    cmps = "\n".join(
-        '\t\t<compare expr="t%d">\n'
-        '\t\t\t<part type="image" x="0" y="0" width="360" height="360">\n'
-        '\t\t\t\t<image filepath="%s%s"/>\n'
-        '\t\t\t</part>\n\t\t</compare>' % (t, PREFIX, temp_name(t))
-        for t in range(s["lo"], s["hi"] + 1))
-    return ('\t<group name="temp" x="0" y="0" width="360" height="360">\n'
-            '\t\t<condition expr="true">\n\t\t\t<exprs>\n' + exprs +
-            '\n\t\t\t</exprs>\n' + cmps + '\n\t\t</condition>\n\t</group>\n')
+    rows = []
+    rows.append('\t\t\t\t\t\t<range start_value="%d" end_value="%d">%s%s'
+                '</range>' % (s["lo"] - 40, s["lo"], PREFIX, temp_name(s["lo"])))
+    for t in range(s["lo"], s["hi"] + 1):
+        rows.append('\t\t\t\t\t\t<range start_value="%d" end_value="%d">%s%s'
+                    '</range>' % (t, t + 1, PREFIX, temp_name(t)))
+    rows.append('\t\t\t\t\t\t<range start_value="%d" end_value="%d">%s%s'
+                '</range>' % (s["hi"] + 1, s["hi"] + 40, PREFIX,
+                              temp_name(s["hi"])))
+    return WEATHER_TEXT.format(ranges="\n".join(rows))
 
 
 def date_frame(box):

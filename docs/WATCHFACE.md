@@ -455,31 +455,47 @@ costs the face its typeface — one system-font glyph beside letters this genera
 drew. Baking the reading into art keeps it DejaVu at the same tracking, and the
 degree is drawn rather than borrowed from an icon.
 
-**The condition form is `galileo-f2`'s weather complication, verbatim:**
+**It is a `source` part with one integer range per degree — and that is the
+whole fix.** The first version selected the frames from `<exprs>` CDATA
+conditions instead (`_[weather.state] != 0 && weather.currentTemperature >= …`,
+the shape `galileo-f2` uses). On the watch that drew **0° for ever**, while the
+Weather app and a stock face showed −4° at the same moment: the expression
+context never received a weather record, so every bucket was compared against
+zero. A probe part conditioned on `weather.type` did not change that. What works
+is the path stock faces use for weather-driven art, and the one this face's
+o'clock layer has always used:
 
 ```xml
 <group name="temp" …>
-  <condition expr="true">
-    <exprs><expr name="t-1"><![CDATA[ … ]]></expr>…</exprs>
-    <compare expr="t-1"><part type="image" …><image filepath="…/temp_m01.png"/></part></compare>
-    …
-  </condition>
+  <part type="image" …>
+    <image>
+      <condition source="weather.currentTemperature">
+        <range start_value="-80" end_value="-40">R01/temp_m40.png</range>
+        <range start_value="-40" end_value="-39">R01/temp_m40.png</range>
+        … one per degree …
+        <range start_value="56"  end_value="95">R01/temp_p55.png</range>
+      </condition>
+    </image>
+  </part>
 </group>
 ```
 
-`f2` leans on document order for its `weather_no_info` / `weather_chn_info` /
-`<default>` ladder. The buckets here are **disjoint** (`>= n-0.5 && < n+0.5`)
-instead, so evaluation order cannot matter and floats round like a person would
-(−1.2 shows −1). Consequences to remember:
+Ranges are **half-open** — start inclusive, end exclusive — which is exactly how
+the hour ranges are read (`0→1`, `1→2`, …), so −4 picks `[-4, -3)` and matches
+the number the Weather app itself prints. The two open ranges at the ends keep a
+silly value from blanking the corner. Measured after the swap: the reading came
+up correct and then **moved on its own** (−4 → 1 without a reload), which is the
+property the whole exercise was for.
 
-* a missing reading is guarded per bucket (`_[weather.state] != 0`) — without it
-the no-info state (temperature 0) would claim "0°";
-* the 999 sentinel and anything outside −40…55 match no bucket, and a condition
-with no matching `compare` draws **nothing** — that is the whole hide behaviour,
-there is no transparent-image hack;
-* if the expression machinery were rejected in this slot the failure mode is a
-  silent empty corner, not a broken dial — which is why it was safe to ship in one
-  install.
+Two consequences, both accepted deliberately:
+
+* the reading is whole degrees; a half-degree is not expressible in this table,
+  and nothing on the watch displays one;
+* the old per-bucket `_[weather.state] != 0` guard is **gone** — a watch with no
+  weather record at all reports temperature 0 and will print `0°`. Gating that
+  again means a second part conditioned on `weather.state`, which the engine
+  offers; it was not added because no reading at all is the rarer failure, and a
+  silently empty corner hides a broken weather channel instead of showing it.
 
 **Placement is measured, not eyeballed, and on the round mask.** 善's ink ends at
 y 326 and its legs sit at x 70–78 / 141–149 (read off `bg.png` at a 3 % threshold
@@ -518,10 +534,12 @@ Every earlier mock in this repo composited onto the full square, which is why a
 5 px corner gap was invisible until it was on the watch. Use the tool for
 anything that lives near the edge.
 
-Verified on the device: 96 frames, 192 `temp_` references (normal + ambient),
-192 exprs, `temp_m01.png` / `temp_p55.png` md5 matching the build.
+Verified on the device: 96 frames, 196 `temp_` references (98 ranges in each of
+the normal and ambient groups, the two open ends included), 524 art files,
+`temp_m01.png` / `temp_p55.png` md5 matching the build — and the reading
+following a real temperature change without a reload.
 
-#### Where the number comes from, and why it can read 0°
+#### Where the number comes from
 
 The face measures nothing. The engine reads it from `com.samsung.weather`, via
 the agent: `/usr/apps/com.samsung.watchface/bin/watchface` carries
@@ -529,25 +547,13 @@ the agent: `/usr/apps/com.samsung.watchface/bin/watchface` carries
 `RequestUpdateWeatherInfo`, `InitialWeatherInfoTimeTick` and the port name
 `com.samsung.weather.message.port.local`. In the ROM, `com.samsung.weather`
 holds `internet` and `location` privileges and its own `addCity` flow, and its
-agent logs the failure cases by name:
+agent logs the failure cases by name (`There is no city.`, `Current cityptr is
+null`, `Current location is not exist`) — those are real, but they were **not**
+this bug: on the watch the Weather app showed −4° while the face showed 0°, so
+the record existed and the face was not reading it.
 
-```
-There is no city.
-Current cityptr is null
-Current location is not exist
-```
-
-So a freshly flashed watch with no paired phone and no city added hands the
-engine a record of zeros — with a *valid* state — and the face faithfully draws
-`0°` for ever. That is not stale art and not a bad compare: a genuinely missing
-reading has `weather.state == 0` and the per-bucket guard hides it. A reading
-that never moves is the agent's record, not this XML.
-
-**Fix on the watch, not in the repo:** open Weather and add a city (or pair the
-phone so `com.samsung.w-manager-service` syncs one). The app fetches over Wi-Fi
-itself (`AccuWeather not supported for current language` is one of its own log
-lines), the agent then holds a real reading, and `RequestUpdateWeatherInfo`
-makes the engine repaint — no reinstall and no re-pick.
-
-Read from the ROM image rather than from a live watch at the time of writing;
-the on-device confirmation is `dlogutil | grep -i currentTemperature`.
+That is worth keeping straight: the engine hands a `source` part the live
+record, and hands a CDATA expression whatever its expression context was
+initialised with. Same watch, same minute, two different numbers. When a
+weather-driven layer reads 0°, the first thing to check is which of those two
+mechanisms it uses.
