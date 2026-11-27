@@ -520,3 +520,34 @@ anything that lives near the edge.
 
 Verified on the device: 96 frames, 192 `temp_` references (normal + ambient),
 192 exprs, `temp_m01.png` / `temp_p55.png` md5 matching the build.
+
+#### Where the number comes from, and why it can read 0°
+
+The face measures nothing. The engine reads it from `com.samsung.weather`, via
+the agent: `/usr/apps/com.samsung.watchface/bin/watchface` carries
+`GET_CURRENT_WEATHER_INFO` / `GET_UPDATED_CURRENT_WEATHER_INFO`,
+`RequestUpdateWeatherInfo`, `InitialWeatherInfoTimeTick` and the port name
+`com.samsung.weather.message.port.local`. In the ROM, `com.samsung.weather`
+holds `internet` and `location` privileges and its own `addCity` flow, and its
+agent logs the failure cases by name:
+
+```
+There is no city.
+Current cityptr is null
+Current location is not exist
+```
+
+So a freshly flashed watch with no paired phone and no city added hands the
+engine a record of zeros — with a *valid* state — and the face faithfully draws
+`0°` for ever. That is not stale art and not a bad compare: a genuinely missing
+reading has `weather.state == 0` and the per-bucket guard hides it. A reading
+that never moves is the agent's record, not this XML.
+
+**Fix on the watch, not in the repo:** open Weather and add a city (or pair the
+phone so `com.samsung.w-manager-service` syncs one). The app fetches over Wi-Fi
+itself (`AccuWeather not supported for current language` is one of its own log
+lines), the agent then holds a real reading, and `RequestUpdateWeatherInfo`
+makes the engine repaint — no reinstall and no re-pick.
+
+Read from the ROM image rather than from a live watch at the time of writing;
+the on-device confirmation is `dlogutil | grep -i currentTemperature`.
