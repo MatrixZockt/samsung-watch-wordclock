@@ -9,17 +9,28 @@ exactly where the date strip and the temperature live.
   tools/face-preview.py                      # now, current reading, one tile
   tools/face-preview.py --temp -12 --out x.png
   tools/face-preview.py --scale 2 --bezel    # zoomed, with a rim
+  tools/face-preview.py --fog mixed --fogframe 120   # a foggy dial
 
-The composite is the face's own art (bg + hour + mins + date + temperature +
-one petal frame), so what it shows is what the engine draws, minus the engine's
-own text rendering -- this face has none.
+The composite is the face's own art in the ENGINE's order (bg, then fog, then
+the falling strip, then hour + mins + date + temperature), so what it shows is
+what the engine draws, minus the engine's own text rendering -- this face has
+none. Two things are easy to get wrong here and both were:
+
+  * petals go UNDER the type, not over it: the XML puts the petals group
+    before hour/minutes/date/temp;
+  * fog goes UNDER everything, and it never shares the dial with a falling
+    strip: tools/season.sh puts the empty `clear` strip up whenever fog is on.
+    So --fog means no petals -- a blossom preview with mist over it is a dial
+    the watch never shows.
 
 Options:
   --face DIR     built face directory (default wordclock/theme/out/<id>)
   --time H:M     12h hour/minute to draw (default: now)
   --date D       day of month to draw (default: today)
   --temp N       whole degrees, -40..55, or 'none' (default: -1)
-  --petal N      petal frame 0..299 (default: 37)
+  --petal N      petal frame 0..599 (default: 37)
+  --fog DESIGN   fog design to draw under the type, e.g. mixed
+  --fogframe N   fog frame 0..299 (default: 0)
   --scale N      integer upscale, point filter (default: 1 = true size)
   --bezel        draw the rim ring (the dial's edge is r=180)
   --out PATH     where to write (default tmp/preview.png)
@@ -48,6 +59,8 @@ def main():
     ap.add_argument("--date", type=int, default=None)
     ap.add_argument("--temp", default="-1")
     ap.add_argument("--petal", type=int, default=37)
+    ap.add_argument("--fog", default=None)
+    ap.add_argument("--fogframe", type=int, default=0)
     ap.add_argument("--scale", type=int, default=1)
     ap.add_argument("--bezel", action="store_true")
     ap.add_argument("--out", default=os.path.join(ROOT, "tmp", "preview.png"))
@@ -62,13 +75,18 @@ def main():
     day = datetime.date(now.year, now.month, day)
 
     face = lambda n: os.path.join(a.face, n)
-    layers = [face("bg.png"),
-              face("hour_%02d.png" % (hh % 12)),
-              face("mins_%02d.png" % mm),
-              face("wd_%d.png" % ((day.weekday() + 1) % 7)),
-              face("mon_%02d.png" % day.month),
-              face("day_%02d.png" % day.day),
-              face("petals_%03d.png" % a.petal)]
+    # The engine's group order, top to bottom: bg, fog, petals, hour, minutes,
+    # weekday, month, day, temp.
+    layers = [face("bg.png")]
+    if a.fog:
+        layers.append(face("fog_%s_%03d.png" % (a.fog, a.fogframe)))
+    else:
+        layers.append(face("petals_%03d.png" % a.petal))
+    layers += [face("hour_%02d.png" % (hh % 12)),
+               face("mins_%02d.png" % mm),
+               face("wd_%d.png" % ((day.weekday() + 1) % 7)),
+               face("mon_%02d.png" % day.month),
+               face("day_%02d.png" % day.day)]
     if a.temp != "none":
         t = int(a.temp)
         layers.append(face("temp_m%02d.png" % -t if t < 0

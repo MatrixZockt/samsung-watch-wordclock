@@ -25,6 +25,8 @@ the 4.0 engineering image and is refused by retail 5.5.
 tools/face-install-5.5.sh        # 5.5: stage art + XML into the u6 slot
 tools/face-install-5.5.sh --check # 5.5: verify only
 tools/face-preview.py --bezel    # what the panel shows: round, true 360 px
+tools/season.sh                  # blossom / snow / rain / wind / frost / fog, from the weather
+tools/season.sh frost            # preview that state now (the next tick reverts it)
 ```
 
 ```sh
@@ -334,8 +336,8 @@ with them, none of the 4.0 "Traps" about labels and mounts apply. What is left:
 
 `tools/face-install-5.5.sh` does exactly this:
 
-1. **art** → `/opt/usr/media/wc` (one tar; the count follows `gen.py`, ~218 files
-   with the date strip, ~1.6 MB);
+1. **art** → `/opt/usr/media/wc` (one tar; the count follows `gen.py` — 2 629 files
+   with four 600-frame strips, the date strip, frost and fog);
 2. **face XML + icon + result** → `/opt/usr/apps/com.samsung.watchface/shared/data/watchlist/com.samsung.watchface-galileo-u6/`.
 
 Three details, each of which fails silently when wrong:
@@ -425,16 +427,570 @@ in a core font, which is why no stock face's reading matches its own numerals.
 weather app has not reported), and `>= 999` is the "check your phone" sentinel —
 any weather element needs a `_[weather.state] == 0` guard so it can hide itself.
 
-### 8.7 The petal strip
+### 8.7 The drift strips (seasons)
 
-The blossoms are a `<image-set delay="100" repeat="true">` of 300 frames — the
-engine has no animation of its own, so 10 fps means 300 decodes and composites of
-a full 360×360 frame for one 30 s loop. That rate is a redraw budget, which is
-why it is gated rather than throttled:
+The dial no longer always blossoms: it snows when it is snowing, rains when it
+is raining, drifts clouds past under an overcast, mists over in fog, blows gusts
+across when it is windy, and blossoms in the sun.
+`<image-set delay="100" repeat="true">` film strips of 600 frames are built, and
+exactly one of them is live (the autumn leaf strip was removed on request — two
+confetti seasons was one too many). The strip is 60 s at 10 fps, doubled from 30 s when rain gained drifting
+lanes: with six runners on different cycles and lanes that move, a minute of rain
+no longer shows the seam.
 
-* the petals exist **only** in the normal groups — the `ambient-fullcolor` groups
-  reference none of the 300 frames, so the always-on display draws nothing of
-  them (`python3 - <<'…'` over `watchface.xml` prints `petal refs: 0` for ambient);
+| strip   | sprite                                          | files            |
+| ------- | ----------------------------------------------- | ---------------- |
+| blossom | the original 10×12 sakura petal, 6–13 px | `petals_000…599` |
+| snow    | 26 flakes of 2–5 px, almost no drift | `snow_000…599` |
+| rain    | water **on** the glass: 143 drops in four size bands, plus 6 teardrop runners that jet down in 2–3 bursts and leave a wet trail | `rain_000…599` |
+| clouds  | 9 **pixel** clouds of 42–73 px in three lanes, 1 and 2 px/frame, unevenly spaced, drifting left to right behind the type, drawn in the petals' idiom | `clouds_000…599` |
+| clear   | 600 identical **empty** frames — the base for fog and for freezing frost, nothing falls | `clear_000…599` |
+| wind    | 4 thin gusts (4–5 px) crossing the dial, one at a time | `wind_000…599` |
+| wind_strong | 6 gusts, same drawing, nearer each other        | `wind_strong_000…599` |
+| wind_gale  | 8 gusts, faster glide, two on the dial at once  | `wind_gale_000…599` |
+| frost   | overlay, not a strip: the whole dial iced over        | `frost_on/off.png` |
+| fog     | overlay, not a strip: one of five mist designs (below) | `fog_on/off.png`  |
+
+### The fog designs
+
+Fog is the one layer whose **art** is a choice. The first version was a single
+grey veil over the whole pane, and on the watch it read as a dimmed display:
+even from edge to edge in every frame, with nothing to give it depth. Every
+attempt to *draw* fog had the same class of failure — widely stroked circles
+came out as concentric rings, wavy shelves as blinds, blurred strands as
+scratches — because a shape has an edge by definition and fog has none.
+
+So `tools/fog-art.py` computes a smooth **noise field** instead (octaves wider
+than they are tall, so the banks lie the way fog lies), cuts the thin air to
+zero so there are clear gaps, and is densest low down. Six designs are drawn
+and each is calibrated to its own **mean opacity**, so choosing one changes the
+shape of the mist and how much of the pane it covers:
+
+| design   | what it is                                        | mean alpha | frames |
+| -------- | ------------------------------------------------- | ---------- | ------ |
+| `banks`  | soft banks across the lower pane, clear air above | 13.0/255   | 300    |
+| `drift`  | long diagonal strands, low contrast               | 10.1/255   | 300    |
+| `ground` | dense ground fog with a ragged top edge           | 20.0/255   | still  |
+| `wisps`  | fine filament texture, the lightest               | 8.0/255    | 300    |
+| `mixed`  | banks + strands + filaments in one layer, four fifths of `banks`' haze | 10.5/255 | 300 |
+| `veil`   | the original flat wash, kept for comparison       | 30.8/255   | still  |
+
+`mixed` is the one aimed at the *words* rather than at the weather. It carries
+all three structures at once at four fifths of `banks`' mean alpha (10.5/255,
+4 %) with a per-pixel ceiling of 0.40, so the type reads as sitting *inside* the
+weather instead of behind a tinted rectangle. It was 6.5/255 at first and that
+was too little: on the watch one patch cleared the threshold and the rest of
+the pane was empty. Counted on the 90×90 field, **35 % of the pane is now above
+12/255 and 12 % above 25/255** — several banks you can follow, not one cloud
+over the kanji. The coarsest octave is 3 cells rather than 2 for the same
+reason, and its morph is gentler than the others (0.55) so coverage breathes
+without flashing.
+
+**The mist moves.** `banks`, `drift`, `wisps` and `mixed` are strips: 300 frames
+at 15 fps, a 20-second loop, played by the engine through the same `<image-set>`
+mechanism as the petals. Three things make it read as fog rather than as a
+looping GIF:
+
+- **15 fps, not 4.** The first strips were 48 frames at 4 fps and that was a
+  held frame every 250 ms — a slideshow, however small the step inside each
+  frame. The rate, not the step size, is what the eye judges: 300 frames of the
+  same loop shown at 15 fps is the same motion with nothing to catch.
+- **a closed path, not a slide.** A noise field can only repeat after a whole
+  pane, and a pane per 20 s is a fog race, so a *one-way drift cannot loop* at
+  all. The first animated strips slid by 10–14 % of a pane per loop, and
+  measured on the finished frames it was a jump: frame 299 → frame 0 moved
+  10.0/255 of alpha on average while two neighbouring frames moved 0.05 —
+  the mist snapped to a new pattern every 12 or 20 seconds, and that snap is
+  the "end" you can see. Each octave now *orbits* on a closed ellipse of the
+  loop instead — cosine in u, sine in v, at its own phase per octave, so the
+  fine texture travels further than the coarse banks and the field also
+  changes shape. `cos(0) = cos(2π)` and `sin(0) = sin(2π)`, so phase 0 and
+  phase 1 are the same coordinate *exactly*, and `tools/fog-art.py --seam`
+  checks the drawn frames rather than the formula: the seam has to be as close
+to the first as one frame is to its neighbour (it prints `seam 0.0x` against a
+  `step 0.2x`). An ellipse also never reverses direction, which a sway does —
+  the first attempt swung 4 % of the pane and at 4.5 px/s it did not read as
+  moving at all; 13 % of the pane peaks at ~13 px/s and does. The loop has no
+  first frame and no last: 299 runs into 0 like 0 into 1.
+- **two worlds, cross-faded.** A second independent set of octaves fades in and
+  out over the loop (weight 0 at both ends), so banks thicken and thin instead
+  of sliding rigidly past.
+
+Every frame is re-normalised to the design's mean alpha, so the pane does not
+pulse brighter and darker as the fog moves; the 6 % breathing in step with the
+loop is deliberate. Opacity, not density, is what gets blended — averaging two
+raw density fields put the middle of the loop at 54/255 of haze instead of 13,
+because two half-thick fields sit above the visibility threshold almost
+everywhere. And a per-pixel ceiling of 0.46 stops one bright pixel reading as a
+white blob instead of mist.
+
+The **always-on** layer keeps a single still frame (`fog_000.png`): 15 fps of
+drifting haze on a screen whose point is to cost almost nothing is battery spent
+on something read at a glance.
+
+```sh
+tools/fog-variant.sh               # designs, haze, motion, and what is on the dial
+tools/fog-variant.sh ground        # upload it and put it under the words
+tools/fog-variant.sh --draw        # redraw all six (~7 min, no full rebuild)
+```
+
+Applying one packs the design's frames, uploads them, records the choice in
+`/opt/usr/media/wc/.fogdesign`, and lets `season.sh --refresh` fill the live
+`fog_000…299.png` names from it. The engine re-reads art live, so no reinstall is
+needed — the XML names the strip once. `fog_<design>_preview.png` is the design
+composited under the real time layer, and `fog_<design>_loop.gif` is the strip as
+a loop, both for looking at before it is pushed. `tools/face-preview.py --fog
+<design> --fogframe N` is the full dial in the engine's own layer order (mist
+under the type and under the temperature, no falling strip at all); a preview
+that put the mist over the words, or blossom petals under the mist, was a dial
+the watch never shows.
+
+**A push that reported success and changed nothing.** `fog-variant.sh` builds
+one tar per design instead of 300 pushes, and its file list was split over two
+lines inside `$( )`: the shell ran `ls fog_mixed_on.png`, then tried to run
+`fog_mixed_[0-9][0-9][0-9].png` as a command with its output thrown away. So
+the tar held *only* `_on.png`, every upload said `uploading`/`unpacked`, and the
+300 live frames stayed the previous art — the tool then said "the dial is
+holding nothing" for a reason that looked like a failed pull. The list is one
+line now, and the tool proves it: `dial now holds mixed`, which is a
+pixel compare of the dial's frame 0 against the design's.
+
+The `clear` strip costs the same redraws as any other (the engine decodes a
+frame whether or not it is blank), so it exists only so a freezing day is
+not stuck showing yesterday's weather. The honest alternative would be an even
+slower frame delay for that one strip, which the engine cannot be told per-set
+without a condition.
+
+**The engine cannot choose between them, and that is measured, not assumed.**
+Two installs tried to select the strip with the same `source`-condition machinery
+the temperature uses (§8.8) and the hour layer has always used:
+
+1. `<range start_value="10" end_value="15"><image-set …/></range>` — nothing
+drifted at all, and **not even the `<default>` branch drew**, so the whole part
+was dead, not merely unmatched;
+2. the same with the `<image>` wrapper galileo-f2 uses for its weather icon
+(`<range><image><image-set …/></image></range>`) — still nothing.
+
+A condition branch on this engine resolves to **one static image**; it cannot
+hold an image-set. (Stock faces never nest the two either, which is presumably
+why.) So the XML keeps a single unconditional `<image-set>` over the
+`petals_*.png` names, and the season is chosen outside the face.
+
+**`tools/season.sh` does the choosing.** Artwork is re-read live (only the XML
+needs a re-pick, §8.6), so copying `snow_*` over `petals_*` on the watch changes
+the dial within a frame — verified on the device: swap, no tap, snow falling.
+
+Two bugs came out of growing the strips from 300 to 600 frames, both of which
+reported success while doing the wrong thing: the copy loop still stopped at a
+hard-coded `FRAMES=300`, leaving every frame past 299 on the previous strip (it
+now counts `ls ${NAME}_*.png` **on the device** and verifies the last frame as
+well as frame 037); and the per-command timeout of 60 s was no longer enough for
+600 `cp`s (`wlong`, 420 s). A third: `--refresh` recomputed the weather and
+happily switched the season instead of re-copying what the dial was showing — it
+now takes the strip and both overlays from the current stamps.
+
+The sources, in order of how close they are to the watch:
+
+1. the watch's own wx app cache (`/opt/usr/apps/org.matrix.wx/data/cache.txt`,
+   `<temp> <wmo code> <epoch> …`, fresh within 6 h) — **not installed on this
+   watch today**, so in practice this branch is untested;
+2. Open-Meteo from this PC, **located by the watch's own Weather app**, cached
+   30 min in `tmp/season-weather.txt` (`<temp> <code> <epoch> <vis> <precip>
+   <fog>`);
+3. the calendar alone when neither answers — Dec–Feb clouds, else blossom — with
+   no claim at all about the sky.
+
+The rules, in order, on WMO codes:
+
+| code                                        | dial                                   |
+| ------------------------------------------- | -------------------------------------- |
+| 71–77, 85, 86 (snow)                        | snow strip, nothing over               |
+| 51–57, 61–67, 80–82, 95–99 (drizzle/rain/showers/thunder) | rain strip, nothing over |
+| 45, 48 (fog — outranks the temperature: freezing fog is still fog) | **nothing falls**, fog overlay on |
+| anything else, temperature ≤ 0 (frost **overwrites** cloud) | empty `clear` strip with **frost overlay on** — the pane ices over, nothing falls |
+| wind_speed ≥ 7 m/s (outranks the rows below, not snow or rain) | wind strip, by band (below) |
+| 2, 3 (overcast, broken cloud)               | **clouds drift past**, nothing falls   |
+| 0, 1 (clear sky)                            | blossom                                |
+
+Two of those rows became measurements rather than codes on 3 Dec, because the
+code alone lied twice in one morning:
+
+- **Fog is visibility.** The model posts 45/48 when *it* calls the sky fog, but
+a station still reports under 1 km of visibility when it does not — and a phone
+forecast saying "fog" is reading exactly that. So `visibility < 1000 m` now
+means fog, checked before rain (haze with a little drizzle in it reads as fog).
+- **Rain has to be falling.** The reading was code 61 at 6.1 °C with **0.0 mm of
+precipitation and 26.7 km of visibility** — no rain anywhere — and the dial
+poured, because the rule only read the code, which is the model's 15-minute bin.
+A rain code with nothing measured and the air still clear is now `clouds`; in
+murk the code wins, because a trace reads as 0.0 mm.
+
+Neither of those helps if the coordinates are wrong, and by default they were:
+`ip-api` answers with the **ISP's city**, and on 3 Dec it answered **Hanover**
+for a machine in **Espelkamp** — 130 km and another federal state — so the whole
+grid read 18–26 km of visibility while the window said fog. The city was never
+the street, no rule could have fixed it, and the dial kept pouring on a foggy
+morning.
+
+So the location now comes from the watch, not the router:
+
+```sh
+tools/season.sh  ->  (source: watch Weather app "Espelkamp" = Espelkamp)
+```
+
+Samsung Weather stores the town it resolved from the paired phone's GPS in
+`/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt`, and the entry
+tagged `cityId:current` is that town (saved cities such as Laax do not win).
+That is the phone's own forecast position, so this follows the user around: move
+or travel and the app's current city changes and the next 15-minute tick reads
+the new one. No key, no API, no router guess. A pinned place still outranks it:
+
+```sh
+WC_PLACE="Espelkamp"    # a town name, geocoded once and cached in tmp/
+WC_LAT=52.38            # or exact decimals
+WC_LON=8.62
+```
+
+Those live in `.env.local` (gitignored). ip-api survives only as the last
+resort, for a PC with no watch attached and no pin.
+
+One more measurement beat the code on 3 Dec: at the right town the cell still
+reported `visibility 21000` — a grid average, not the street — while the same
+cell had **98 % humidity, a 0.3 °C dew spread, 100 % cloud and code 51**, which
+is what the phone's forecast called *fog*. So saturation now means fog: `RH ≥ 95 %`
+and `T − Td ≤ 1 °C` sets the same flag as `visibility < 1000 m`, and it is
+checked before rain.
+
+`tools/season.sh --status` prints which location was used and the
+temp/code/visibility/humidity-dew-point it decoded, so a wrong dial can be
+explained instead of guessed at.
+
+Fog and cloud used to share one branch — both drew the empty `clear` strip with
+fog haze over it — and fog sat *below* the cold test, so a foggy morning at -1
+°C came out as drifting clouds instead of a misted pane. They are two states
+now: 45/48 is fog (overlay, no clouds) and only 2/3 is cloud, which shows the
+`clouds` strip.
+
+Freezing then briefly meant cloud as well, and that was the wrong call for one
+plain reason: **the same clouds appear at +10 °C over an overcast city**, so
+they carry no information about cold at all — the dial looked mild on the coldest
+mornings of the year. So frost sits in the rule table again and outranks cloud:
+temperature ≤ 0 with nothing falling draws the empty `clear` strip under the
+frost overlay, whatever the WMO code says, 2/3 included. It is checked after
+snow, rain and fog and before wind, so freezing rain is still rain, freezing fog
+is still fog, and a freezing gale is still a frosted pane rather than gusts.
+
+The cloud strip is drawn in the petals' idiom rather than beside it: the same
+1 px cells, the same nearest-neighbour `crispEdges` rects, the same palette from
+the same family — a pale blush body that sits between the petal's cream and its
+blush, cream on the cells that face the sky, the palette's shadow on the trailing
+edge. Body weight matters: the blush at cloud size mixed into the black dial as a
+dull mauve, and a cloud should be the thing that catches the light.
+
+The silhouette is still built from lobes — hand-placed bumps read as a loaf — but
+the lobes are generated at 2x and drawn on 1 px cells, with each base at twice
+its largest radius plus one so the tallest lobe just clears the top row and the
+shorter ones sit below it. Two properties of that construction decide what a
+cloud looks like, and neither is obvious: finished height is 4 x the **largest**
+radius (the base does not change it), and width is 4 x the **sum** of the radii,
+so the aspect is `sum / max`. Scaling every radius only makes the cloud bigger —
+three near-equal lobes stay at ~2.7:1, which reads as a bar. These are two-lobe and
+three-lobe shapes with a tall centre and small shoulders, at 1.6-2.3:1.
+
+The cloud motion is a set of constraints, most of which were a visible fault first.
+
+Speed is per LANE and in WHOLE PIXELS PER FRAME, and the second half of that
+is the fix for a stutter that survived two earlier passes. The frames are drawn
+on a 1 px grid, so a speed derived from distance (`span / loop` = 0.74 or
+1.69 px/frame) has to be rounded at draw time: measured, the 0.74 px/frame
+clouds held their cell for a frame and then moved two, and the 1.69 ones
+alternated 1 px and 2 px steps. At 10 fps that reads as a skipped frame, and a
+skipped frame reads as the drift restarting rather than flowing.
+
+So the span no longer comes from the sprite at all. A cloud moving k px/frame
+has to wrap every `k x 600` px for the last frame to run into the first, so the
+span is 600 px and the near lane moves 2 px/frame. Any span wider than the dial
+plus the sprite (600 > 360 + 2 x 73) puts the wrap entirely off screen, where the
+rim fade is already 0.0, so the seam cannot show whatever the sprite is — and a
+lane is free to hold clouds of different widths, which it was not when speed was
+`span / loop` (two widths in one lane were two speeds, and that cast overlapped on
+11 frames). The far lanes therefore crawl at 1 px/frame (10 px/s) and the near one
+sweeps at 2 px/frame (20 px/s): a 2x range, the parallax a real sky has.
+
+There is no vertical bob. There was — a slow sine of 2-5 px, one or two cycles a
+loop — and a sine spends a frame or two within a pixel of each turning point,
+which is the last way a cloud can look like it stopped. The drift is x only now,
+so every cloud moves on every frame.
+
+Measured over the strip: every one of the 5 400 frame-to-frame steps is exactly
+the lane's speed, the only exceptions being the 12 wraps, which are at frames
+72-587 and never on the seam frame. Frame 599 runs into frame 0 with 671 changed
+pixels against a median step of 736 — an ordinary step, not a special one — no
+pair of frames is identical, and the alpha anywhere in the outer 2 px of the
+frame is 0, so nothing is cut at the edge.
+
+Spacing is uneven on purpose. Even spacing read as a pattern and nothing else:
+three clouds a third of a loop apart in every lane, each lane offset from the
+next by the same 67 px, and the same size three times in a row — three abreast,
+same rhythm, same shapes, so the eye locked onto the repetition instead of the
+weather. Two constraints fix the rest. Lanes 0 and 1 share a speed, so whatever
+offset a pair of them has it keeps for all 600 frames: a lane 1 cloud near a lane
+0 cloud would sit stacked on it for the whole loop, and the closest pair here is
+83 px. Within a lane the gaps have to clear the half-widths either side of them,
+which they do at 175-225 px against 50-71 px. The sprite differs within each lane
+(42/65/69 px, 73/58/42 px, 73/69/58 px), so no two neighbours read as a pair. One
+start is not 0 mod the span, because that is the start that wraps on the seam
+frame itself.
+
+Measured bounding boxes overlap on 0 of the 600 frames, and 5-8 clouds are on the
+dial at once (6.3 on average).
+
+Cutting is handled per pixel by `_cloud_rim`, which fades each cell by its own
+distance from the centre over the last 70 px before the rim. A per-cloud fade can
+only be right for one point of the sprite: measured, it still left 17 px of cloud
+outside the bezel at 30 % opacity, which is the flat slice that reads as a
+mistake. Per pixel, a cloud thickens as it drifts in and thins as it leaves, and
+nothing is ever chopped.
+
+Wind is three strips rather than one, because the amount of wind has to be baked
+into fixed frames — the engine cannot vary a strip live (§8.4). The bands are the
+Beaufort ones: `wind` from 7.0 m/s (B5, a fresh breeze), `wind_strong` from 10.8
+(B6) and `wind_gale` from 17.2 (B8). Density is per gust count *and* per gust
+length, measured over the 600-frame loop: 49 %, 68 % and 76 % of frames carry a
+gust, and only the gale ever shows two at once (48 frames). Gale gusts also
+glide 88 px instead of 62 while being drawn, so stronger wind reads as faster as
+well as more frequent. No gust crosses the loop seam: the highest phase is 0.78
+and the longest life 0.13, so the last one is gone by 0.89 of the loop and the
+frames before the wrap are empty (measured: frames 597–599 and 000 render
+identical on all three strips), which is how the cycle closes cleanly.
+
+The reading is the gate as well as the band: below 7 m/s no wind strip is
+chosen at all, and an unreachable API means no wind state rather than a guess
+(§8.7 lists the sources). `tools/season.sh wind_strong` (or `wind_gale`) is the
+same preview override as any other strip; the next plain run reconsiders.
+
+Exactly one state is shown: every run of the script writes the strip, the frost
+and the fog together, and a forced strip clears both overlays, so a rainy dial
+can never also be frosted. A month only decides when there is no reading at all:
+a month is a season, not a forecast. Snow beats rain beats frost and fog, so a
+freezing rain shows rain rather than a white dial.
+
+Rain therefore only ever appears on a wet WMO code — there is no standing force.
+`tools/season.sh rain` is a *preview* override and says so; the next plain run
+reconsiders. Because nothing else on the machine re-reads the sky, a user timer
+(`watch-season.timer`, 15 min, `watch-season.service`) runs the plain script, so
+the dial follows the weather — and follows it back out of rain — without anyone
+remembering to run it. `systemctl --user disable --now watch-season.timer`
+returns the dial to manual.
+
+That timer needs an sdb session, and the way it got one was a bug that ran for a
+day: the unit executed `season.sh` alone, which exits "no watch on sdb" in about
+three seconds when nothing is connected. Journal, 2–3 Dec: a failure every 15
+minutes, nothing swapped, so a foggy morning kept the frost art it was last
+given — the dial was not wrong about the sky, it was simply never told. The
+script now calls `tools/watch-connect.sh` itself when sdb is empty, so the
+30-second connection attempt rides along with the weather tick.
+
+Proven on the watch, 3 Dec: the 09:41 tick ran with no device, connected by
+itself, found the live fog art did not match the sky it had decided on, swapped
+the 600-frame rain strip (`frame 037 matches rain`, `last frame 599.png matches
+too`) and turned both overlays off, then reported `Finished`. That is the whole
+card: before, every tick died on `no watch on sdb`.
+
+One step stays manual, and it is the watch's own: **a watch reboot drops sdb's
+trust**, and the next connection answers `device unauthorized. Please check the
+confirmation dialog on your device` until that dialog is accepted. Nothing on
+this PC can accept it. So after a reboot, wake the watch once and tap Allow;
+from then on the 15-minute timer keeps the dial on the weather on its own.
+
+`tools/watch-connect.sh` had the matching half of the fault: it aborted unless
+the PC was on the phone's hotspot (`HOTSPOT_GW`). The watch joins the home Wi-Fi
+on its own now, so that check turned a reachable watch into "FAILED: the PC is
+not on the phone hotspot". The hotspot is one route among several, and its
+absence is a note, not a refusal — the Wi-Fi address comes from the cache, our
+own ARP table by `WATCH_WIFI_MAC`, or a port scan of whatever subnet wlan0 is
+actually on. What can still stop it is the watch itself: with the screen off the
+Wi-Fi chip answers TCP but the application processor never completes the sdb
+handshake, and the first connection needs the **Allow** tap on the watch. sdb
+says `offline` (or drops to `failed to connect`) until that tap, and the retry
+loop in `connect()` exists for exactly that window.
+
+Both overlays are one static image each, `frost.png` and `fog.png`, swapped
+between `<name>_on.png` and an empty `<name>_off.png` by the same script —
+**not** by an XML condition, even though a condition *can* hold a static image,
+because each rule reads the temperature and the sky at once and one condition
+cannot read two sources. They are drawn right after `bg`, in both the normal and
+the ambient groups, so the always-on dial frosts or mists too at no redraw cost.
+
+The fog overlay is the third state and deliberately the faintest: a vertical
+veil (0.045 alpha at the top to 0.135 at the bottom) plus six radial blobs at
+0.05–0.10, the whole group passed through a `feGaussianBlur` of 7. The first
+numbers were 0.014–0.075 and 0.022–0.055, which on the panel was indistinguishable
+from a clean dial — fog has to be visible to be a state at all. The first attempt
+stacked widely stroked circles to fake that softness and rendered as
+**concentric rings** — the rasteriser is librsvg, which does gradients and
+filters properly, so the haze has no edge to see. Like the frost it sits right
+after `bg`, under the words.
+
+**`frost.png` is selected again, and only by temperature.** The reservation that
+made it a preview-only state still stands, and it is specifically about a
+**wash**: an even lift of the whole surface is a filter with nothing for the eye
+to compare against. (Every one of the earlier attempts — rim ferns, dust, bubbles,
+a flat wash, masked blooms — failed on that or on looking like the wrong
+substance.) So the art does not wash the pane; it draws ice on it, in clusters
+with bare glass between them. What changed in the rule is the judgement: a frost
+tint is fatal when *unearned*, and below zero it is earned by a measured number
+rather than a guess — the pane is allowed to look frosted because
+it is, in fact, freezing outside, and the empty `clear` strip underneath is the
+honest half of the claim (nothing is falling). The cloud substitute it replaced
+failed on the opposite ground: drifting cloud is what the dial already shows on a
+soft 12 °C overcast, so it says nothing about ice.
+
+The state is still mutually exclusive by construction: frost goes on the `clear`
+strip, which draws nothing at all, so a frosted dial can never also rain, snow or
+show petals. `tools/season.sh frost` remains the way to preview it on a warm day.
+
+The cloud strip itself is **pixel art, deliberately small**. Every cloud is built
+from lobes whose undersides sit on one line, so the top scallops and the bottom
+stays flat — that asymmetry is the whole shape. Lobes at this size placed edge to
+edge merge into one mound, so neighbours overlap by less than a pixel: a one-cell
+notch remains while the body stays in one piece, and any pixel left stranded on
+its own is dropped (on a dial it reads as dust). The top rim cells are drawn
+~1.4× brighter than the body, which is what makes the blocks read as lit instead
+of as a grey slab, and the bottom corners are stepped in one cell so the base is
+not a tray. Clouds are 16–32 px wide at 1 px per cell, a few near ones at 2 px,
+scattered across the dial at 0.06–0.10 alpha: many and small, so the pane reads
+as cloudy without anything filling it. `CLOUD_STYLE` in `gen.py` switches the
+look — `pixel` (the default), `outline` (same silhouettes, drawn as a one-cell
+rim), `dither`, `flat` (silhouette with no interior detail, 1 px blur) and `soft`
+(the original blurred ellipses).
+
+The overlay is **ice, not tint**: a continuous film of rime over the whole pane,
+fern crystals nucleated out on the glass, and a soft fade just inside the bezel
+so nothing touches the frame. It replaced a masked turbulent bloom (a fine grey
+grain over soft patches), which was itself the last of six tinted attempts; the
+ban on a whole-pane *tint* holds, and the reason the current art is allowed is
+that it draws **objects with edges** rather than lifting the whole surface a few
+steps.
+
+The second version was a **crust**: a ragged band of rime against the inside of
+the bezel with ferns growing inward from it. It was accurate about where ice
+starts and wrong about what it looked like — at 360 px it is a bright ring
+framing the dial, which reads as a border around the watch rather than as a
+frozen pane, and it put the frost exactly where the request said not to. Its two
+ring-shaped parts are gone: the blob mask that painted the crust, and the 430
+needles normal to the rim that feathered it. Crystals now start anywhere on the
+glass and the fade does the edge.
+
+Four properties carry the illusion, and each one was a visible fault first:
+
+- **The frost is on the PANE, not on its border.** Clusters are placed at
+  0.40–0.86 of the radius in every direction, each spine heading off in its own,
+  and a `frostfade` mask takes the film to zero in the last 7% of the disc so no
+  crystal sits on the bezel. The veil gradient is **flat** for the same reason:
+  thickening it toward the rim (0.022 → 0.230) drew the ring back in by itself.
+- **Branches leave at ~60°.** That is the hexagonal ice lattice. Steeper reads as
+  a twig, shallower as cracked glass, and each branch carries tip barbs at the
+  same angle so the ends look **feathered** instead of cut.
+- **Every crystal TAPERS.** Each spine is drawn one segment at a time, each
+  fainter and thinner than the last. Drawn at constant weight, a spine is a
+  scratch; that single change is most of the difference between "crystal" and
+  "line in a vector drawing".
+- **The ice is blue, and lit from underneath.** `FROST_INK` is `#e6f3fc`, there is
+  a 0.035 wash of `#a9cdf0` over the disc, and every crystal lays a dark
+  refraction stroke (`#0a1219`, 0.20 alpha, blurred 0.85) under its bright edge.
+  Without that dark line white-on-white reads as **fog**, which is the fault that
+  killed the first attempt.
+
+The film is `feTurbulence` — coarse at `baseFrequency` 0.17, fine at 0.86 — drawn
+straight onto the pane with no blob mask, and the entire disc takes a sparse
+`turbulence` (not `fractalNoise`: that is a smooth quilt and read as **woven
+fabric**) grain at 2.6 gain. The blob mask was tried here too and read as
+**clumps of mould** — soft balls of white with bare glass between them; real rime
+is a film, and it is the individual grains that differ, which is what the
+turbulence already is. `stitchTiles="stitch"` on all three: without it the
+turbulence repeats at filter-tile boundaries and leaves visible **square seams**
+in the middle of the dial.
+
+The layer is rendered by `render_hi` at **4× and downsampled**, because its detail
+is finer than a pixel: at 360 a 0.5 px crystal can only be snapped or dropped,
+which is what made the ferns look scratched. The dark halos are collected into a
+single `<g filter>` — one blur per path made the rasteriser blur thousands of
+separate rasters and cost three minutes per rebuild.
+
+Legibility now rests on the overall weight rather than on a thin centre: the
+layer sits at `FROST_GAIN` 0.72, which is deliberately light enough that "TWO /
+THIRTY EIGHT" keeps its contrast through it. `FROST_SEED` fixes the whole
+pattern (a rebuild is the same window) and `FROST_GAIN` scales it from one
+number.
+
+The words stay legible for two reasons, in this order: the frost is drawn
+**under** them (its group is right after `bg`, before hour/minutes/date/temp), so
+white type is never washed over; and the only thing under the type is the 改善
+column and the rules, drawn into `bg.png` at `#141414`, covered at 0.02–0.05
+alpha — a few RGB steps on an almost-black glyph and nothing at all on white.
+
+The **drift strip moved under the type for the same reason**. Petals over the
+words were fine at 6–13 px, but a 26 px water lens sitting on "THIRTY EIGHT" made
+the time unreadable, so the strip group now comes before hour/minutes/date/temp:
+the words stay crisp and a drop reads as being beyond the glass.
+
+The sprites are drawn, not scaled from one: the blossom keeps its 10×12 petal
+mask, and snow is a dense 26-flake field of 2–5 px dots with almost no drift (an
+8×8 cross mask read as a sparkle).
+
+**Rain is not a particle fall at all, and that is the point.** The first rain
+strip reused the shared path — a 3×12 streak mask carried across the dial at
+four crossings per loop with `tilt=1.6` — and it read as diagonal streaks
+drifting past a screen, which is weather *in the air*. Rain falling on a window
+is the opposite: the dial **is** the glass. A drop beads, sits, swells, breaks
+loose, jets a short way, sticks again, and finally thins out and is gone; what
+it leaves is a thin wet line just behind it and a bead at each pause.
+
+So `rain_window_layer()` is its own simulation, deterministic from a fixed seed
+(`RAIN_SEED`) and a frame number, in two populations:
+
+- **drops** — 143 of them in four size bands, each with its own spacing rule:
+  six big anchors of 11–18 px at least 46 px apart, fourteen mid-sized of 6–10 px
+  (24 px apart), 68 specks of 2–3 px and 39 small of 3.5–5 px (5 and 8 px apart),
+  plus a **huddle** of 3–6 small drops clumped against each anchor, which is where
+  water actually collects on glass. This is the fix for "not like real rain": the
+  three earlier fields were all one size band (a hundred specks, or a dozen
+  8–18 px beads), and rain on a window is a size *hierarchy*, not a sprinkle;
+- **runners** — 6, each with its own cycle (a divisor of 600 frames), resting
+  52–78 % of it as a heavy bead near the top, then running `jets` = 2–3 bursts
+  (`travelled = (k + f**1.7) / jets`) over 80–200 px with a ±2 px wobble. Their
+  heads are teardrops, which is the shape that names rain on a window.
+
+**Merging was tried and removed.** Runners swallowing the beads they crossed, and
+growing 20 % per bead, was measured working (181 collisions in 120 sampled
+frames) and still read as *beads popping off*, not water — so the trails carry
+the movement instead and the bead field stays put.
+
+**The lanes drift.** `rain_lane()` swings each runner's column 12–34 px across the
+dial a whole number of times per loop, so no drop comes down the same column
+twice in a session.
+
+**The trail is a ribbon, not a stroke.** It first shipped as a run of
+round-capped lines, and that drew a ruled stroke: constant width, dead straight,
+edges always in the same place. Water leaves a smear. So `rain_trail()` walks the
+points the drop actually passed through (11 samples of its own wobble path, head
+first, clipped to the last 68 px) and emits one small quad per step, its width
+nearly constant (about 1.6–2.4 px, jittered ±15 %) and the alpha drying out as
+`(1-t)**2` — plus a few segments dropped entirely past 45 % of the length,
+because a drying trail breaks up. Widening it into a long taper instead made the
+drop look like a **pen nib**.
+
+Measured over all 600 frames: nothing leaves the canvas, and frame 599 runs into
+frame 0 with no visible jump.
+
+The strips are `<image-set delay="100" repeat="true">`: the engine has no
+animation of its own, so 10 fps means 600 decodes and composites of a full
+360×360 frame for one 60 s loop. That rate is a redraw budget, which is why it is
+gated rather than throttled:
+
+* the strips exist **only** in the normal groups — the `ambient-fullcolor` groups
+  reference none of the frames, so the always-on display draws nothing of them;
 * with the panel dark the foreground app is suspended, and the image-set stops
   with it;
 * while another face or app is on screen this slot is not composed at all.
@@ -442,7 +998,10 @@ why it is gated rather than throttled:
 What is **not** measured is the cost in mA: the 3 fps and 10 fps strips were never
 compared with `tools/battery-report.sh`. The 3 fps figure quoted in an earlier
 version of `gen.py` was a motion judgement (a 5.5–9.9 px step per frame reads as
-stepping), not a battery measurement.
+stepping), not a battery measurement. Nor is anything measured about the two
+strips that are not on the dial: they cost 600 files of flash and nothing else,
+because the XML references one set — but flash is not free, and nobody has timed
+an install of 1 123 files against the old 523.
 
 ### 8.8 The temperature
 

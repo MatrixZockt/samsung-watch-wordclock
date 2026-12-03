@@ -1,0 +1,599 @@
+#!/bin/sh
+# Pick the weather the word clock is showing.
+#
+#   tools/season.sh                 # read the weather, swap if it changed
+#   tools/season.sh clouds          # force a strip: blossom|snow|rain|clouds|clear
+#   tools/season.sh frost           # preview a freeze: clear strip + frost
+#   tools/season.sh fog             # preview overcast: clear strip + fog
+#   tools/season.sh --status        # what is on the dial now, and what it should be
+#
+# WHY THIS EXISTS
+#
+# The face ships four 300-frame strips (blossom, snow, rain, clear) and two
+# static overlays (frost, fog), but the engine will not choose between them: a
+# `<condition>` branch resolves to one static image and cannot hold an
+# `<image-set>`. Two installs proved it -- the conditioned strips drew nothing at
+# all, and not even the `<default>` branch came up. So the choice is made here,
+# and it works because the engine re-reads ARTWORK live (only the XML needs a
+# face re-pick): copying the chosen strip over the `petals_000..299.png` names,
+# and the overlays over `frost.png` / `fog.png`, changes the dial within a frame
+# or two with no tap on the watch.
+#
+# EXACTLY ONE STATE IS SHOWN. Each run writes all three choices together, so a
+# rainy dial can never also be frosted: rain and snow turn both overlays off.
+#
+# WHAT DECIDES IT
+#
+# Not the engine's `weather.type` (the face cannot read it anyway). Three
+# sources, in order of how close they are to the watch:
+#
+#   1. the watch's own wx app, when installed:
+#      /opt/usr/apps/org.matrix.wx/data/cache.txt
+#      <temp> <wmo code> <epoch> ... | <place>   (fresh within 6 h)
+#   2. Open-Meteo from this PC, geolocated with ip-api (the wx app's own free
+#      source, no key). Cached in tmp/ for 30 min. This is the PC's network
+#      location, so it is the same street and not necessarily the same city.
+#   3. the calendar alone, when neither is available: Dec-Feb snow, Sep-Nov
+#      leaves, otherwise blossom. Never a guess about a sky nobody looked at.
+#
+# The rules, in order (WMO codes):
+#
+#   snow   71-77, 85, 86     -> snow strip, nothing over
+#   rain   51-57, 61-67, 80-82, 95-99 -> rain strip, nothing over
+#   fog    45, 48            -> NOTHING falls, fog haze over the glass
+#   frost  temp <= 0, none of the above -> the whole pane iced over, on the
+#                              empty `clear` strip: nothing falls
+#   wind   wind_speed >= 7 m/s -> gusts crossing the dial, one strip per band:
+#                              7-10.8 breeze, 10.8-17.2 strong, 17.2+ gale
+#   cloud  2, 3              -> clouds drifting past, nothing falls
+#   sun    0, 1              -> blossom petals
+#
+# Wind outranks the two dry states but not snow, rain or frost. It is the only
+# rule that reads a second number from the API, and the only one that can be
+# switched off by a bad connection: no reading means no wind state, never a
+# guess.
+#
+# Frost and fog are overlays rather than strips, and frost overwrites cloud:
+# below zero the pane ices over whether or not the sky is overcast, because
+# clouds look exactly the same at +10 and -10 -- drifting cloud was no signal at
+# all that it was freezing. Fog is code 45/48 only, never "an overcast sky".
+# Neither overlay ever sits under precipitation. The autumn leaf strip was
+# removed on request -- two seasons of confetti was one too many.
+set -u
+cd "$(dirname "$0")/.."
+
+# Local, gitignored settings: WC_PLACE / WC_LAT / WC_LON. watch-connect.sh
+# already sources this; the weather rules need it too, or a pinned place would
+# only exist in the shell that happened to export it.
+[ -f .env.local ] && . ./.env.local
+
+# Wind is a state of its own, and it only appears when it is really blowing. 7 m/s
+# (~25 km/h, a fresh breeze -- leaves and small branches in constant motion) is
+# the line where "it is windy" is true rather than a gust on a still day.
+#
+# It is not one-on/off state either: the art is fixed, so how many gusts cross
+# the dial per loop is baked into three strips, and the reading picks one. The
+# steps sit on the Beaufort bands -- B5 strong breeze from 10.8 m/s, B8 gale
+# from 17.2 -- so the dial gets denser as the wind actually gets up.
+WIND_MS=7.0
+WIND_STRONG_MS=10.8
+WIND_GALE_MS=17.2
+
+# How many frames a fog strip has. Asked of tools/fog-art.py, because the face
+# XML is built from the same number and the two must agree; the literal is the
+# fallback for a machine where python3 is not on PATH.
+FOG_FRAMES="$(python3 tools/fog-art.py --info 2>/dev/null | cut -d' ' -f1)"
+case "${FOG_FRAMES:-}" in ''|*[!0-9]*) FOG_FRAMES=300 ;; esac
+
+# Prints the strip name for a speed, or nothing below the windy line.
+wind_level() {
+  awk -v w="$1" -v t="$WIND_MS" -v s="$WIND_STRONG_MS" -v g="$WIND_GALE_MS" \
+    'BEGIN { if (w >= g) print "wind_gale"; else if (w >= s) print "wind_strong";
+             else if (w >= t) print "wind"; }'
+}
+
+ART="/opt/usr/media/wc"
+STAMP="$ART/.season"
+FSTAMP="$ART/.frost"
+GSTAMP="$ART/.fog"
+
+say() { printf '%s\n' "$*"; }
+
+SDB="$(command -v sdb 2>/dev/null || echo "$HOME/.local/bin/sdb")"
+DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
+# The timer runs every 15 min and used to fail here forever: the watch is on
+# the home Wi-Fi and nothing ever connected to it, so every run since 2 Dec
+# said "no watch on sdb" and the dial kept whatever it was last given -- fog
+# on a foggy day stayed frost, because the frost art was never replaced. Ask the
+# connect script (it discovers the watch on whatever Wi-Fi this PC is on) before
+# giving up, so the swap is automatic instead of depending on a human. Its
+# chatter goes to a log, not to the dial's output.
+if [ -z "${DEV:-}" ]; then
+  say "no watch on sdb -- trying tools/watch-connect.sh"
+  sh tools/watch-connect.sh >"tmp/season-connect.log" 2>&1 || \
+    say "connect: $(tail -1 tmp/season-connect.log 2>/dev/null)"
+  DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
+fi
+[ -n "${DEV:-}" ] || { say "no watch on sdb (tools/watch-connect.sh, or sdb connect <ip>:26101)"; exit 1; }
+
+# The copy loops move one file per `cp`, and the strip grew from 300 frames to
+# 600: at 300 the loop fitted in the 60 s command timeout, at 600 it did not and
+# the swap answered "REFUSED: the strip did not swap". So the file work gets its
+# own, longer budget.
+w() { timeout 60 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
+wlong() { timeout 420 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
+
+# The town the watch's own Weather app is showing. Samsung Weather resolves it
+# from the paired phone's GPS and writes it into .json.txt, so this is the
+# phone's forecast position -- the location the user is actually looking at.
+# `cityId:current` is the auto-detected entry (SETTING_LAST_SEL_LOCATION), and
+# the app may also hold saved cities (Laax, Waldkirch ...) that must not win.
+watch_city() {
+  f=/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt
+  w "grep -E '\"CITY_NAME_ENG\": \"[^\"]*\"|\"CITY_LOC\": \"[^\"]*\"' $f 2>/dev/null" | awk '
+    /CITY_NAME_ENG/ { sub(/.*CITY_NAME_ENG.: ./,""); sub(/".*/,""); name=$0; next }
+    /CITY_LOC/      { if (index($0,"cityId:current") && name != "") { print name; exit } }
+  '
+}
+
+# Place name -> "lat|lon|resolved name", cached per name and remembering
+# where the name came from, so --status can say it. One geocode per place, then
+# every 15-minute tick is local work.
+geocode() {
+  pc=tmp/season-place.txt
+  if [ -f "$pc" ] && [ "$(cut -d'|' -f1 "$pc")" = "$1" ]; then
+    cut -d'|' -f2-4 "$pc"
+    return 0
+  fi
+  q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1" 2>/dev/null)"
+  [ -n "$q" ] || return 1
+  g="$(timeout 12 curl -s "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=en&format=json" 2>/dev/null)"
+  gl="$(printf '%s' "$g" | python3 -c 'import json,sys; r=json.load(sys.stdin).get("results") or []; print("%s|%s|%s" % (r[0]["latitude"], r[0]["longitude"], r[0]["name"]) if r else "")' 2>/dev/null)"
+  [ -n "$gl" ] || return 1
+  mkdir -p tmp
+  printf '%s|%s|%s\n' "$1" "$gl" "${2:-}" > "$pc"
+  printf '%s\n' "$gl"
+}
+
+# The PC-side reading, cached so a timer can run this often without hammering
+# a free service. Writes nothing outside tmp/.
+pc_reading() {
+  c=tmp/season-weather.txt
+  want_now="$(date +%s)"
+  if [ -f "$c" ]; then
+    a="$(awk '{print $3}' "$c")"
+    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((want_now - a)) -lt 1800 ] && { cat "$c"; return 0; } ;; esac
+  fi
+  # A pinned place wins, and it is the only way to be right on a machine whose
+  # public IP is a city: ip-api answers with the ISP's city (here Hanover, 25 km
+  # of slop), so a foggy street and a rain cell 20 km away are the same answer.
+  # WC_LAT / WC_LON in .env.local (gitignored) pin the street instead.
+  lat="${WC_LAT:-}"
+  lon="${WC_LON:-}"
+  [ -n "$lat" ] && [ -n "$lon" ] && \
+    echo "(source: WC_LAT/WC_LON pin)" >&2
+  # WC_PLACE is the friendly form of the pin: a town name, geocoded once and
+  # cached, so "wherever I am" is a one-line edit rather than two decimals.
+  if { [ -z "$lat" ] || [ -z "$lon" ]; } && [ -n "${WC_PLACE:-}" ]; then
+    if gl="$(geocode "$WC_PLACE" "WC_PLACE") "; then
+      lat="$(printf '%s' "$gl" | cut -d'|' -f1)"
+      lon="$(printf '%s' "$gl" | cut -d'|' -f2)"
+      echo "(source: WC_PLACE \"$WC_PLACE\" = $(printf '%s' "$gl" | cut -d'|' -f3))" >&2
+    fi
+  fi
+  # THE WATCH'S OWN WEATHER APP IS THE LOCATION SOURCE.
+  #
+  # ip-api answered Hanover for a machine in Espelkamp -- 130 km and a different
+  # federal state -- so every fog and rain decision was made from the wrong sky,
+  # and the dial could not be talked out of it by any rule. The watch, though,
+  # already knows the right town: Samsung Weather resolves it from the paired
+  # phone's GPS and stores it, so reading its database is reading the phone's
+  # forecast, at the phone's position, with no key, no API and no router guess.
+  # That is also what makes this follow the user around: travel, and the app's
+  # city changes, and the dial follows on the next 15-minute tick.
+  if [ -z "$lat" ] || [ -z "$lon" ]; then
+    city="$(watch_city)"
+    if [ -n "$city" ]; then
+      if gl="$(geocode "$city" "the watch's Weather app")"; then
+        lat="$(printf '%s' "$gl" | cut -d'|' -f1)"
+        lon="$(printf '%s' "$gl" | cut -d'|' -f2)"
+        echo "(source: watch Weather app \"$city\" = $(printf '%s' "$gl" | cut -d'|' -f3))" >&2
+      else
+        echo "(watch Weather app city \"$city\" did not geocode; falling back)" >&2
+      fi
+    fi
+  fi
+  if [ -z "$lat" ] || [ -z "$lon" ]; then
+    fix="$(timeout 12 curl -s 'http://ip-api.com/json/?fields=status,lat,lon,city' 2>/dev/null)"
+    lat="$(printf '%s' "$fix" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("lat") or "")' 2>/dev/null)"
+    lon="$(printf '%s' "$fix" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("lon") or "")' 2>/dev/null)"
+    # Say how coarse this is, because it decides which weather cell is read.
+    echo "(source: ip-api, city-level -- last resort, the watch said nothing)" >&2
+  fi
+  [ -n "$lat" ] && [ -n "$lon" ] || return 1
+  # `visibility` is the fact fog IS: a WMO code is the model's 15-min bin, so a
+  # 61 can be reported over 0.0 mm of rain and 26 km of visibility, and the
+  # dial then says rain on a clear, fogless morning. Both numbers are needed.
+  # `visibility` alone is not the fog test, because it is a coarse grid value:
+  # today's cell says 21 km while reporting 98 % humidity, a 0.3 degC dew spread
+  # and code 51 -- a saturated, drizzling, 100 %-cloud sky that the phone's own
+  # forecast calls fog, and that at ground level is fog or thick mist. So the
+  # dew spread and humidity are read too and decide fog alongside visibility.
+  wx="$(timeout 12 curl -s "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,visibility,precipitation,relative_humidity_2m,dew_point_2m" 2>/dev/null)"
+  line="$(printf '%s' "$wx" | python3 -c 'import json,sys,time; c=json.load(sys.stdin)["current"]; t=c["temperature_2m"]; td=c["dew_point_2m"]; rh=c["relative_humidity_2m"]; vis=c["visibility"]; fog=1 if (vis < 1000 or (rh >= 95 and t - td <= 1.0)) else 0; print("%.1f %d %d %.0f %.1f %d" % (t, c["weather_code"], int(time.time()), vis, c["precipitation"], fog))' 2>/dev/null)"
+  [ -n "$line" ] || return 1
+  mkdir -p tmp
+  printf '%s\n' "$line" > "$c"
+  printf '%s\n' "$line"
+}
+
+# Current wind, in m/s, from the same free source and the same place as the
+# reading above. Cached for 30 min alongside it: this runs on a timer, and the
+# API is a volunteer service. Prints nothing when there is no network, which is
+# the honest answer -- an unknown wind is not a windy one, so the dial keeps the
+# state it would have had anyway.
+wind_reading() {
+  c=tmp/season-wind.txt
+  now="$(date +%s)"
+  if [ -f "$c" ]; then
+    a="$(awk '{print $2}' "$c")"
+    case "${a:-}" in
+      ''|*[!0-9]*) ;;
+      *) [ $((now - a)) -lt 1800 ] && { awk '{print $1}' "$c"; return 0; } ;;
+    esac
+  fi
+  f=tmp/season-latlon.txt
+  lat=""; lon=""
+  if [ -f "$f" ]; then
+    a="$(awk '{print $3}' "$f")"
+    case "${a:-}" in
+      ''|*[!0-9]*) ;;
+      *) [ $((now - a)) -lt 86400 ] && { lat="$(awk '{print $1}' "$f")"; lon="$(awk '{print $2}' "$f")"; } ;;
+    esac
+  fi
+  if [ -z "$lat" ] || [ -z "$lon" ]; then
+    fix="$(timeout 12 curl -s 'http://ip-api.com/json/?fields=status,lat,lon' 2>/dev/null)"
+    lat="$(printf '%s' "$fix" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("lat") or "")' 2>/dev/null)"
+    lon="$(printf '%s' "$fix" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("lon") or "")' 2>/dev/null)"
+    [ -n "$lat" ] && [ -n "$lon" ] || return 1
+    mkdir -p tmp
+    printf '%s %s %s\n' "$lat" "$lon" "$now" > "$f"
+  fi
+  wx="$(timeout 12 curl -s "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=wind_speed_10m,wind_gusts_10m&wind_speed_unit=ms" 2>/dev/null)"
+  v="$(printf '%s' "$wx" | python3 -c 'import json,sys; c=json.load(sys.stdin)["current"]; print("%.1f" % float(c["wind_speed_10m"]))' 2>/dev/null)"
+  [ -n "$v" ] || return 1
+  printf '%s %s\n' "$v" "$now" > "$c"
+  printf '%s\n' "$v"
+}
+
+# -> "<strip> <frost 0|1>"
+want() {
+  month="$(date +%-m)"
+  tmp=""; code=""; when=""
+  line="$(w "cat /opt/usr/apps/org.matrix.wx/data/cache.txt 2>/dev/null" | head -1)"
+  if [ -z "$line" ]; then
+    line="$(pc_reading)"
+  else
+    echo "(source: the watch's wx cache)" >&2
+  fi
+  if [ -n "$line" ]; then
+    tmp="$(printf '%s' "$line" | awk '{print $1}')"
+    code="$(printf '%s' "$line" | awk '{print $2}')"
+    when="$(printf '%s' "$line" | awk '{print $3}')"
+    vis="$(printf '%s' "$line" | awk '{print $4}')"
+    precip="$(printf '%s' "$line" | awk '{print $5}')"
+    # 6th field: 1 when the air is saturated at this place. Empty for a line
+    # the watch wrote itself, which carries only the five fields above.
+    fogflag="$(printf '%s' "$line" | awk '{print $6}')"
+  fi
+  now="$(date +%s)"
+  fresh=0
+  case "${when:-}" in ''|*[!0-9]*) ;; *) [ $((now - when)) -lt 21600 ] && fresh=1 ;; esac
+
+  # "<strip> <frost> <fog>", and never more than one of the last two.
+  if [ "$fresh" = 1 ]; then
+    case "${code:-}" in
+      71|72|73|74|75|76|77|85|86) echo "snow 0 0"; return ;;
+    esac
+    # FOG IS VISIBILITY, not only a code. The model writes 45/48 when it calls
+    # the sky fog, and the station still reports under 1 km of visibility when
+    # it does not -- which is exactly when a phone's forecast says "fog".
+    # Checked before rain, because haze with a little drizzle in it reads as
+    # fog rather than as a wet pane.
+    # Saturation wins over a coarse visibility field: this morning the cell read
+    # 98 % humidity, a 0.3 degC dew spread and 51 (drizzle) -- the phone's own
+    # forecast calls that fog -- while `visibility` still said 21 km, which is a
+    # grid average and not what is standing at the street.
+    [ "${fogflag:-}" = 1 ] && { echo "clear 0 1"; return; }
+    case "${vis:-}" in
+      ''|*[!0-9.]*) ;;
+      *) [ "$(awk -v v="$vis" 'BEGIN { print (v < 1000) ? 1 : 0 }')" = 1 ] \
+           && { echo "clear 0 1"; return; } ;;
+    esac
+    # Fog beats the temperature: 45/48 IS fog, and freezing fog is still fog.
+    # This used to sit below the cold test, so a foggy morning at -1 fell into
+    # the "below zero" branch and drifted clouds instead of misting over.
+    case "${code:-}" in
+      45|48) echo "clear 0 1"; return ;;
+    esac
+    # RAIN HAS TO BE FALLING. A 6x code is the model's 15-minute bin, not a
+    # measurement: today it reported 61 at 6.1 C over 0.0 mm of precipitation
+    # and 26.7 km of visibility -- no rain anywhere near -- and the dial still
+    # poured. So a rain code with nothing measured and the air still clear is
+    # cloud, not rain. In murk the code wins, because a trace reads as 0.0 mm.
+    case "${code:-}" in
+      51|52|53|54|55|56|57|61|62|63|64|65|66|67|80|81|82|95|96|99)
+        case "${precip:-}" in
+          ''|*[!0-9.]*) echo "rain 0 0"; return ;;
+          *) if [ "$(awk -v p="$precip" -v v="${vis:-0}" \
+                     'BEGIN { print (p > 0 || v < 8000) ? 1 : 0 }')" = 1 ]; then
+               echo "rain 0 0"; return
+             fi
+             # A rain code with nothing falling is an overcast sky, not a clear
+             # one: never fall through to blossoms on a grey day.
+             echo "clouds 0 0"; return ;;
+        esac ;;
+    esac
+    # No precipitation and freezing: the pane ices over. Frost overwrites cloud
+    # -- an overcast at -4 is still a frosted pane, and a frosted one is the only
+    # state that says "below zero" at all (drifting clouds look identical at
+    # +10). It goes on the empty `clear` strip, because ice with cloud passing
+    # behind it reads as two weathers at once.
+    if [ -n "$tmp" ]; then
+      cold="$(awk -v t="$tmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')"
+      [ "$cold" = 1 ] && { echo "clear 1 0"; return; }
+    fi
+    # Wind, when it is actually blowing. It outranks the two dry states -- a
+    # windy day should show wind rather than petals or drifting cloud -- but not
+    # rain or snow above: the face can only play one strip, and falling water is
+    # the more urgent fact. No overlay goes with it: a gusting pane is not a
+    # frosted or misted one.
+    wind="$(wind_reading 2>/dev/null)"
+    if [ -n "$wind" ]; then
+      lvl="$(wind_level "$wind")"
+      [ -n "$lvl" ] && { echo "$lvl 0 0"; return; }
+    fi
+    # Overcast or broken cloud: clouds drifting past, nothing falls. This is
+    # NOT the fog state -- fog is code 45/48, handled above, and the pane misting
+    # over is how fog looks. An overcast sky is cloud you can see moving.
+    case "${code:-}" in
+      2|3) echo "clouds 0 0"; return ;;
+    esac
+    # Clear sky.
+    echo "blossom 0 0"
+    return
+  fi
+
+  # No usable reading: the calendar alone, never a guess about the sky.
+  case "$month" in
+    12|1|2) echo "clouds 0 0" ;;
+    *) echo "blossom 0 0" ;;
+  esac
+}
+
+CURRENT="$(w "cat $STAMP 2>/dev/null" | head -1)"
+[ -n "$CURRENT" ] || CURRENT="petals"
+FROST_NOW="$(w "cat $FSTAMP 2>/dev/null" | head -1)"
+[ -n "$FROST_NOW" ] || FROST_NOW=0
+FOG_NOW="$(w "cat $GSTAMP 2>/dev/null" | head -1)"
+[ -n "$FOG_NOW" ] || FOG_NOW=0
+
+MODE="${1:-}"
+FORCE_STATE=""
+case "$MODE" in
+  --status|"") ;;
+  --refresh) REFRESH=1 ;;   # re-copy the current art (after a rebuild)
+  blossom|snow|rain|clouds|clear|wind|wind_strong|wind_gale) FORCE="$MODE" ;;
+  # frost and fog are overlay states, not strips: previewing one means the clear
+  # strip (nothing falls) plus that overlay -- exactly the state the weather
+  # rules above pick on a freezing or a foggy day.
+  frost|fog) FORCE="clear"; FORCE_STATE="$MODE" ;;
+  *) say "usage: $0 [blossom|snow|rain|clouds|clear|wind|wind_strong|wind_gale|frost|fog|--status|--refresh]"; exit 2 ;;
+esac
+
+if [ -n "${REFRESH:-}" ]; then
+  # --refresh means "put the art back the way the dial has it", not "apply the
+  # weather": it runs right after an install, which resets the frame files to
+  # blossom. Computing the weather here would silently switch the season.
+  case "$CURRENT" in petals) WISH=blossom ;; *) WISH="$CURRENT" ;; esac
+  FROST_WANT="$FROST_NOW"
+  FOG_WANT="$FOG_NOW"
+fi
+
+RES="$(want)"
+[ -n "${REFRESH:-}" ] || WISH="$(printf '%s' "$RES" | awk '{print $1}')"
+[ -n "${REFRESH:-}" ] || FROST_WANT="$(printf '%s' "$RES" | awk '{print $2}')"
+[ -n "${REFRESH:-}" ] || FOG_WANT="$(printf '%s' "$RES" | awk '{print $3}')"
+[ -n "${WISH:-}" ] || WISH=blossom
+[ -n "${FROST_WANT:-}" ] || FROST_WANT=0
+[ -n "${FOG_WANT:-}" ] || FOG_WANT=0
+if [ -n "${FORCE:-}" ]; then
+  # A forced strip is still one state: forcing rain clears frost and fog, so a
+  # preview can never show two skies at once.
+  WISH="$FORCE"
+  FROST_WANT=0
+  FOG_WANT=0
+  case "${FORCE_STATE:-}" in
+    frost) FROST_WANT=1 ;;
+    fog) FOG_WANT=1 ;;
+  esac
+fi
+NAME="$(printf '%s' "$WISH" | sed 's/blossom/petals/')"
+if [ "$MODE" = "--status" ]; then
+  # Where the sky is being read, and how precisely. A city-level IP answer can
+  # be a different weather cell from the street the watch is on, which is the
+  # difference between "fog" and "rain" on the dial.
+  if [ -f tmp/season-place.txt ]; then
+    say "location      : $(cut -d'|' -f4 tmp/season-place.txt) ($(cut -d'|' -f2 tmp/season-place.txt), $(cut -d'|' -f3 tmp/season-place.txt)) from $(cut -d'|' -f5 tmp/season-place.txt)"
+  elif [ -n "${WC_LAT:-}" ] && [ -n "${WC_LON:-}" ]; then
+    say "location      : pinned $WC_LAT, $WC_LON"
+  else
+    say "location      : IP guess, city-level -- set WC_PLACE in .env.local"
+  fi
+  # want() runs in a subshell, so its variables are gone: read the cache the
+  # same way the rules do, and show the two numbers the rules now decide on.
+  R="$(pc_reading 2>/dev/null | tail -1)"
+  say "reading       : temp $(printf '%s' "$R" | awk '{print $1}')C  code $(printf '%s' "$R" | awk '{print $2}')  visibility $(printf '%s' "$R" | awk '{print $4}')m  precip $(printf '%s' "$R" | awk '{print $5}')mm  fog $(printf '%s' "$R" | awk '{print $6}')"
+fi
+WIND_NOW="$(wind_reading 2>/dev/null)"
+[ -n "$WIND_NOW" ] && [ "$MODE" = "--status" ] && \
+  say "wind m/s      : $WIND_NOW  (bands: wind >= $WIND_MS, wind_strong >= $WIND_STRONG_MS, wind_gale >= $WIND_GALE_MS)"
+[ -n "$WIND_NOW" ] && [ "$MODE" = "--status" ] && [ -n "$(wind_level "$WIND_NOW")" ] && \
+  say "wind strip    : $(wind_level "$WIND_NOW")"
+
+# The stamp can lie. tools/face-install-5.5.sh re-extracts the art tarball,
+# which overwrites petals_000..299.png with the BLOSSOM strip while .season
+# still names another one -- the script then reported "no change" and the dial
+# quietly went back to blossoms. So trust the pixels, not the stamp: compare a
+# live frame against the strip the stamp names and re-copy on any mismatch.
+LIVE=""; WANT=""
+[ "$MODE" = "--status" ] || {
+LIVE="$(w "md5sum $ART/petals_037.png 2>/dev/null" | awk '{print $1}')"
+WANT="$(w "md5sum $ART/${NAME}_037.png 2>/dev/null" | awk '{print $1}')"
+}
+if [ -n "$LIVE" ] && [ -n "$WANT" ] && [ "$LIVE" != "$WANT" ]; then
+  say "(live frames do not match $NAME -- re-copying)"
+  CURRENT="mismatch"
+fi
+[ "$MODE" = "--status" ] || {
+  LIVE="$(w "md5sum $ART/frost.png 2>/dev/null" | awk '{print $1}')"
+  SRC="frost_off.png"; [ "$FROST_WANT" = 1 ] && SRC="frost_on.png"
+  WANT="$(w "md5sum $ART/$SRC 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$LIVE" ] && [ -n "$WANT" ] && [ "$LIVE" != "$WANT" ]; then
+    say "(live frost does not match its artwork -- re-copying)"
+    FROST_NOW="mismatch"
+  fi
+}
+# The fog is a strip, so the frame to compare is fog_000, and the artwork it has
+# to match is the CHOSEN DESIGN's frame -- not `fog_on.png`, which is only what
+# the build shipped and would report a mismatch on every tick after a design
+# swap.
+[ "$MODE" = "--status" ] || {
+  LIVE="$(w "md5sum $ART/fog_000.png 2>/dev/null" | awk '{print $1}')"
+  DESIGN_NOW="$(w "cat $ART/.fogdesign 2>/dev/null" | head -1)"
+  case "${DESIGN_NOW:-}" in banks|drift|ground|wisps|mixed) ;; *) DESIGN_NOW=banks ;; esac
+  if [ "$FOG_WANT" = 1 ]; then
+    SRC="$ART/fog_${DESIGN_NOW}_000.png"
+    [ "$(w "test -f $SRC && echo y")" = y ] || SRC="$ART/fog_${DESIGN_NOW}_on.png"
+  else
+    SRC="$ART/fog_off.png"
+  fi
+  WANT="$(w "md5sum $SRC 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$LIVE" ] && [ -n "$WANT" ] && [ "$LIVE" != "$WANT" ]; then
+    say "(live fog does not match $DESIGN_NOW -- re-copying)"
+    FOG_NOW="mismatch"
+  fi
+}
+
+say "strip on dial : $CURRENT"
+say "strip should  : $NAME  ($WISH)"
+say "frost on dial : $FROST_NOW"
+say "frost should  : $FROST_WANT"
+say "fog on dial   : $FOG_NOW"
+say "fog should    : $FOG_WANT"
+
+if [ "$MODE" = "--status" ]; then
+  exit 0
+fi
+
+changed=0
+
+if [ "$CURRENT" != "$NAME" ] || [ -n "${REFRESH:-}" ]; then
+  # One copy per frame, done in a single shell so nothing crosses the link but
+  # the command. The count is read FROM THE DEVICE, not assumed: it was pinned at
+  # 300 when the strips were 300 frames, and after they grew to 600 every frame
+  # past 299 kept the old art while the script reported success.
+  # The glob is three digits wide, not `*`: `wind_*` also matches wind_strong_*
+  # and wind_gale_*, so the breeze strip counted 1800 frames and the copy loop
+  # died on the missing wind_600.png, refusing the swap.
+  OUT="$(wlong "cd $ART || exit 9
+total=\$(ls ${NAME}_[0-9][0-9][0-9].png 2>/dev/null | wc -l)
+i=0
+while [ \$i -lt \$total ]; do
+  n=\$(printf '%03d' \$i)
+  [ -f ${NAME}_\$n.png ] || { echo missing:${NAME}_\$n.png; exit 8; }
+  cp -f ${NAME}_\$n.png petals_\$n.png || { echo copy-failed:\$n; exit 7; }
+  i=\$((i + 1))
+done
+printf '%s\n' '$NAME' > $STAMP
+echo swapped:$NAME")"
+  say "$OUT"
+  case "$OUT" in
+    *"swapped:$NAME"*) changed=1 ;;
+    *) say "REFUSED: the strip did not swap"; exit 1 ;;
+  esac
+fi
+
+if [ "$FROST_NOW" != "$FROST_WANT" ] || [ -n "${REFRESH:-}" ]; then
+  SRC="frost_off.png"
+  [ "$FROST_WANT" = 1 ] && SRC="frost_on.png"
+  OUT="$(w "cd $ART && cp -f $SRC frost.png && printf '%s\n' '$FROST_WANT' > $FSTAMP && echo frost:$FROST_WANT")"
+  say "$OUT"
+  case "$OUT" in
+    *"frost:$FROST_WANT"*) changed=1 ;;
+    *) say "REFUSED: the frost overlay did not swap"; exit 1 ;;
+  esac
+fi
+
+# Fog is a STRIP now, not one still: the pane mists over and the mist moves.
+# `fog_000..NNN.png` is what the XML plays, `fog_<design>_%03d.png` is the
+# design's own copy (uploaded by tools/fog-variant.sh), and fog off means every
+# frame is the blank one. The design is remembered on the device so the 15
+# minute tick keeps whatever was chosen.
+if [ "$FOG_NOW" != "$FOG_WANT" ] || [ -n "${REFRESH:-}" ]; then
+  DESIGN="$(w "cat $ART/.fogdesign 2>/dev/null" | head -1)"
+  case "${DESIGN:-}" in
+    banks|drift|ground|wisps|mixed) ;;
+    *) DESIGN=banks ;;
+  esac
+  OUT="$(w "cd $ART || exit 9
+n=0
+while [ \$n -lt $FOG_FRAMES ]; do
+  p=\$(printf '%03d' \$n)
+  f=\"fog_\$p.png\"
+  if [ '$FOG_WANT' = 1 ] && [ -f \"fog_${DESIGN}_\$p.png\" ]; then
+    cp -f \"fog_${DESIGN}_\$p.png\" \"\$f\"
+  elif [ '$FOG_WANT' = 1 ] && [ -f fog_${DESIGN}_on.png ]; then
+    cp -f fog_${DESIGN}_on.png \"\$f\"
+  else
+    cp -f fog_off.png \"\$f\"
+  fi
+  n=\$((n + 1))
+done
+printf '%s\n' '$FOG_WANT' > $GSTAMP
+echo fog:$FOG_WANT")"
+  say "$OUT"
+  case "$OUT" in
+    *"fog:$FOG_WANT"*) changed=1 ;;
+    *) say "REFUSED: the fog overlay did not swap"; exit 1 ;;
+  esac
+fi
+
+if [ "$changed" = 0 ]; then
+  say "no change"
+  exit 0
+fi
+
+# ---------- and prove the pixels changed ----------
+A="$(w "md5sum $ART/petals_037.png 2>/dev/null" | awk '{print $1}')"
+B="$(w "md5sum $ART/${NAME}_037.png 2>/dev/null" | awk '{print $1}')"
+[ -n "$A" ] && [ -n "$B" ] && [ "$A" = "$B" ] || {
+  say "REFUSED: frame 037 does not hold the $WISH strip"; exit 1; }
+say "frame 037 matches $NAME (dial updated)"
+# and the LAST frame as well: a copy loop that stopped at the old 300 left every
+# frame past it on the previous strip, with 037 still matching
+LAST="$(w "ls $ART/${NAME}_[0-9][0-9][0-9].png 2>/dev/null | tail -1 | sed 's|.*/||'")"
+LIVE_LAST="$(w "md5sum $ART/petals_${LAST#${NAME}_} 2>/dev/null" | awk '{print $1}')"
+SRC_LAST="$(w "md5sum $ART/$LAST 2>/dev/null" | awk '{print $1}')"
+[ -n "$LIVE_LAST" ] && [ "$LIVE_LAST" = "$SRC_LAST" ] \
+  && say "last frame ${LAST#${NAME}_} matches too" \
+  || { say "REFUSED: the tail of the strip is stale"; exit 1; }
+
+F="$(w "md5sum $ART/frost.png 2>/dev/null" | awk '{print $1}')"
+[ -n "$F" ] && say "frost overlay: $FROST_WANT"
+G="$(w "md5sum $ART/fog.png 2>/dev/null" | awk '{print $1}')"
+[ -n "$G" ] && say "fog overlay: $FOG_WANT"
+
+# A forced strip is a temporary override: the next plain run reconsiders.
+[ -n "${FORCE:-}" ] && say "forced; run without an argument to go back to the weather"
+exit 0

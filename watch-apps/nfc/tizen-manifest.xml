@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest package="org.matrix.nfc" version="1.0.0" api-version="4.0"
+          xmlns="http://tizen.org/ns/packages">
+    <profile name="wearable"/>
+    <ui-application appid="org.matrix.nfc" exec="nfcshare" type="capp" multiple="false"
+                    nodisplay="false" taskmanage="true">
+        <label>Share</label>
+        <icon>nf.png</icon>
+        <metadata key="http://tizen.org/profile" value="WATCH"/>
+    </ui-application>
+    <privileges>
+        <!-- Reading the controller's state. -->
+        <privilege>http://tizen.org/privilege/nfc</privilege>
+        <!-- Card emulation proper. Checked against this device's privilege
+             table: it is "public" level on wearable 5.5, so a sideloaded app is
+             granted it at install with no partner certificate. -->
+        <privilege>http://tizen.org/privilege/nfc.cardemulation</privilege>
+    </privileges>
+</manifest>

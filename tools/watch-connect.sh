@@ -205,10 +205,13 @@ main() {
     esac
   done
 
+  # The phone hotspot is ONE way to reach the watch, not the only one. The
+  # watch joins the home Wi-Fi itself and then answers on that subnet, and this
+  # check used to abort the run before a single address was tried -- the season
+  # timer was stuck on "no watch on sdb" on a network the watch was already on.
+  # A hotspot only matters when it is the network we happen to be on.
   if ! ensure_network "$PINNED_IP"; then
-    log "FAILED: the PC is not on the phone hotspot ($PHONE_HOTSPOT_SSID)."
-    log "Join it from the network menu, or rerun with --join to let this script switch wlan0."
-    exit 1
+    log "not on the phone hotspot ($PHONE_HOTSPOT_SSID) -- going direct over this Wi-Fi"
   fi
 
   ip="$(find_ip "$arg")"

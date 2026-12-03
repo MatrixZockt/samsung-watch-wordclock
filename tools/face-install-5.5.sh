@@ -63,6 +63,10 @@ DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
 [ -n "${DEV:-}" ] || { say "no watch on sdb. After a reboot: tools/watch-connect.sh"; exit 1; }
 
 w() { timeout 60 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
+# The art is 6.5k files now (the fog strips are 300 frames and the falling
+# strips 600), and unpacking that is file work, not a query: it does not fit
+# the 60 s the small calls get.
+wl() { timeout 420 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
 W="$DATA/$SLOT"
 
 # Face XML + icon, built locally so --check can compare against the device.
@@ -116,13 +120,13 @@ verify() {
 build_payload || exit 1
 if [ "$CHECK" = 1 ]; then verify; exit $?; fi
 
-# 1. Artwork. One tar, not 377 pushes. The petal strip is cleared first: its
-# frame count follows the fps in gen.py, so a shorter strip would otherwise
+# 1. Artwork. One tar, not 1123 pushes. The drift strips are cleared first: their
+# frame counts follow the fps in gen.py, so a shorter strip would otherwise
 # leave the frames beyond it behind on the device for good.
 say "staging artwork -> $ART_DEV"
 tar -czf /tmp/wc.tgz -C "$ART_HOST" . || exit 1
-timeout 180 "$SDB" -s "$DEV" push /tmp/wc.tgz /opt/usr/media/wc.tgz >/dev/null || exit 1
-w "mkdir -p $ART_DEV && rm -f $ART_DEV/petals_*.png && cd $ART_DEV && tar xzf ../wc.tgz" >/dev/null
+timeout 420 "$SDB" -s "$DEV" push /tmp/wc.tgz /opt/usr/media/wc.tgz >/dev/null || exit 1
+wl "mkdir -p $ART_DEV && rm -f $ART_DEV/petals_*.png $ART_DEV/snow_*.png $ART_DEV/leaf_*.png && cd $ART_DEV && tar xzf ../wc.tgz && rm -f ../wc.tgz" >/dev/null
 
 # 2. Push the built payload into the writable data tree. Labels come from the directory's
 #    transmute rule (User::App::Shared), which the engine can read.
@@ -131,6 +135,14 @@ w "mkdir -p $W" >/dev/null
 for f in "watchface.xml" "${SLOT}_result.xml" "${SLOT}.png"; do
   timeout 60 "$SDB" -s "$DEV" push "/tmp/$SLOT/$f" "$W/$f" >/dev/null || { say "REFUSED: push of $f failed"; exit 1; }
 done
+
+# 3. Put the dial back in the state it was in. The tarball above carries the
+#    BLOSSOM strip as petals_000..299.png, so extracting it silently reverts a
+#    snowy, rainy or frosted dial while .season still says otherwise -- which
+#    is exactly what happened: the watch went back to blossoms and season.sh
+#    reported "no change". Re-apply whatever the stamps say.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+[ -x "$HERE/season.sh" ] && { "$HERE/season.sh" --refresh || say "WARNING: live strip/overlays not re-applied"; }
 
 verify || exit 1
 say ""
