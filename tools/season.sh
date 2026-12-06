@@ -24,29 +24,51 @@
 #
 # WHAT DECIDES IT
 #
-# Not the engine's `weather.type` (the face cannot read it anyway). Three
-# sources, in order of how close they are to the watch:
+# Not the engine's `weather.type` (the face cannot read it anyway). Sources, in
+# order of how close they are to the watch:
 #
-#   1. the watch's own wx app, when installed:
+#   1. THE WATCH'S OWN WEATHER APP -- the forecast the user is reading on the
+#      wrist, at the place the watch resolved from the phone's GPS:
+#      /opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt
+#      WEATHER_INFO entry with CITY_LOC == cityId:current -> TEMP, WEATHER_TEXT,
+#      ICON_NUM (fresh within 3 h). This is what the dial follows. On 6 Dec the
+#      app said -1 C "Cloudy" while Open-Meteo's grid claimed fog and 200 m of
+#      visibility; -1 C and cloudy is FROST, and that is what the dial now says.
+#   2. the watch's own wx app, when installed:
 #      /opt/usr/apps/org.matrix.wx/data/cache.txt
 #      <temp> <wmo code> <epoch> ... | <place>   (fresh within 6 h)
-#   2. Open-Meteo from this PC, geolocated with ip-api (the wx app's own free
-#      source, no key). Cached in tmp/ for 30 min. This is the PC's network
-#      location, so it is the same street and not necessarily the same city.
-#   3. the calendar alone, when neither is available: Dec-Feb snow, Sep-Nov
-#      leaves, otherwise blossom. Never a guess about a sky nobody looked at.
+#   3. Open-Meteo from this PC, geolocated with the watch's own Weather app
+#      (ip-api only as a last resort). The wx app's free source, no key.
+#      Cached in tmp/ for 10 min.
+#   4. the calendar alone, when none of the above is available: Dec-Feb clouds,
+#      otherwise blossom. Never a guess about a sky nobody looked at.
 #
-# The rules, in order (WMO codes):
+# The rules, in order, for source 1 (the app's own words):
+#
+#   snow/rain text           -> that strip, nothing over
+#   fog text                 -> NOTHING falls, fog haze over the glass
+#   nothing falling, temp<=0 -> the pane ices over (frost), whatever the sky is
+#   cloudy / overcast text   -> clouds drift past
+#   sunny / clear text       -> blossom petals (wind gusts if it is blowing)
+#
+# And for the WMO fallback (sources 2-3):
 #
 #   snow   71-77, 85, 86     -> snow strip, nothing over
-#   rain   51-57, 61-67, 80-82, 95-99 -> rain strip, nothing over
-#   fog    45, 48            -> NOTHING falls, fog haze over the glass
-#   frost  temp <= 0, none of the above -> the whole pane iced over, on the
-#                              empty `clear` strip: nothing falls
+#   fog    45, 48 or visibility < 1 km -> NOTHING falls, fog haze over the glass
+#   rain   51-57, 61-67, 80-82, 95-99 WITH something falling (or murk) ->
+#                              rain strip, nothing over
+#   frost  temp <= 0          -> the whole pane iced over, on the empty `clear`
+#                              strip: nothing falls
+#   mist   above 0, RH >= 95 % and a dew spread under 1 C -> fog haze
 #   wind   wind_speed >= 7 m/s -> gusts crossing the dial, one strip per band:
 #                              7-10.8 breeze, 10.8-17.2 strong, 17.2+ gale
-#   cloud  2, 3              -> clouds drifting past, nothing falls
+#   cloud  2, 3, or a rain code with nothing measured -> clouds drifting past
 #   sun    0, 1              -> blossom petals
+#
+# Fog is a fact you can measure (the model's own fog code, or the visibility
+# field), never a humidity reading on its own: -1 C with 96 % RH is a clear
+# freezing morning, and treating that as fog was exactly the bug that misted
+# the dial over on a cloudless day. Saturated air only means mist ABOVE zero.
 #
 # Wind outranks the two dry states but not snow, rain or frost. It is the only
 # rule that reads a second number from the API, and the only one that can be
@@ -56,9 +78,9 @@
 # Frost and fog are overlays rather than strips, and frost overwrites cloud:
 # below zero the pane ices over whether or not the sky is overcast, because
 # clouds look exactly the same at +10 and -10 -- drifting cloud was no signal at
-# all that it was freezing. Fog is code 45/48 only, never "an overcast sky".
-# Neither overlay ever sits under precipitation. The autumn leaf strip was
-# removed on request -- two seasons of confetti was one too many.
+# all that it was freezing. Neither overlay ever sits under precipitation. The
+# autumn leaf strip was removed on request -- two seasons of confetti was one
+# too many.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -114,7 +136,8 @@ if [ -z "${DEV:-}" ]; then
     say "connect: $(tail -1 tmp/season-connect.log 2>/dev/null)"
   DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
 fi
-[ -n "${DEV:-}" ] || { say "no watch on sdb (tools/watch-connect.sh, or sdb connect <ip>:26101)"; exit 1; }
+# The no-watch exit lives further down, after pc_reading is defined: it still
+# reads the sky when there is nobody to give it to.
 
 # The copy loops move one file per `cp`, and the strip grew from 300 frames to
 # 600: at 300 the loop fitted in the 60 s command timeout, at 600 it did not and
@@ -162,7 +185,10 @@ pc_reading() {
   want_now="$(date +%s)"
   if [ -f "$c" ]; then
     a="$(awk '{print $3}' "$c")"
-    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((want_now - a)) -lt 1800 ] && { cat "$c"; return 0; } ;; esac
+    # Ten minutes, not thirty: the sky changes while the timer runs, and a
+    # half-hour cache meant the dial could still show the morning's fog two
+    # ticks after it had burned off.
+    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((want_now - a)) -lt 600 ] && { cat "$c"; return 0; } ;; esac
   fi
   # A pinned place wins, and it is the only way to be right on a machine whose
   # public IP is a city: ip-api answers with the ISP's city (here Hanover, 25 km
@@ -220,12 +246,131 @@ pc_reading() {
   # forecast calls fog, and that at ground level is fog or thick mist. So the
   # dew spread and humidity are read too and decide fog alongside visibility.
   wx="$(timeout 12 curl -s "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,visibility,precipitation,relative_humidity_2m,dew_point_2m" 2>/dev/null)"
-  line="$(printf '%s' "$wx" | python3 -c 'import json,sys,time; c=json.load(sys.stdin)["current"]; t=c["temperature_2m"]; td=c["dew_point_2m"]; rh=c["relative_humidity_2m"]; vis=c["visibility"]; fog=1 if (vis < 1000 or (rh >= 95 and t - td <= 1.0)) else 0; print("%.1f %d %d %.0f %.1f %d" % (t, c["weather_code"], int(time.time()), vis, c["precipitation"], fog))' 2>/dev/null)"
+  # Field 6 is fog as a MEASUREMENT -- the model calls it fog (45/48) or you
+  # cannot see a kilometre. Field 7 is "soggy air": saturated with a dew spread
+  # under a degree, which is mist when it is mild out and merely a cold, damp
+  # morning below zero. Keeping the two apart is the whole point: the old single
+  # flag treated humidity as fog, so a -1 C morning with 96 % RH and 20 km of
+  # visibility misted the dial over on a perfectly clear, freezing day.
+  line="$(printf '%s' "$wx" | python3 -c 'import json,sys,time; c=json.load(sys.stdin)["current"]; t=c["temperature_2m"]; td=c["dew_point_2m"]; rh=c["relative_humidity_2m"]; vis=c["visibility"]; code=c["weather_code"]; fog=1 if (code in (45,48) or vis < 1000) else 0; soggy=1 if (rh >= 95 and t - td <= 1.0) else 0; print("%.1f %d %d %.0f %.1f %d %d" % (t, code, int(time.time()), vis, c["precipitation"], fog, soggy))' 2>/dev/null)"
   [ -n "$line" ] || return 1
   mkdir -p tmp
   printf '%s\n' "$line" > "$c"
   printf '%s\n' "$line"
 }
+
+# No watch is not a reason to keep a days-old reading in tmp/: the dial cannot
+# be changed, but --status (and this log) should still show TODAY's sky, freshly
+# read, not whatever was cached when the watch last answered. That stale cache
+# is how a watch that had been asleep for a day kept looking like a working
+# setup -- the timer failed quietly every 15 minutes and the dial stayed foggy.
+if [ -z "${DEV:-}" ]; then
+  R="$(pc_reading 2>/dev/null | tail -1)"
+  [ -n "$R" ] && say "reading (not applied, no watch): temp $(printf '%s' "$R" | awk '{print $1}')C code $(printf '%s' "$R" | awk '{print $2}') vis $(printf '%s' "$R" | awk '{print $4}')m fog $(printf '%s' "$R" | awk '{print $6}') mist $(printf '%s' "$R" | awk '{print $7}')"
+  say "no watch on sdb (tools/watch-connect.sh, or sdb connect <ip>:26101)"
+  exit 1
+fi
+
+# THE WATCH'S OWN WEATHER APP IS THE FORECAST -- what the user reads on the
+# wrist, at the place the watch resolved from the phone's GPS. Reading its
+# database and following it is the fix for "the dial says fog and the watch says
+# cloudy": no geocoding, no model grid, no second opinion about the sky.
+#
+# /opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt holds WEATHER_INFO,
+# one object per city, and the entry whose CITY_LOC is `cityId:current` is the
+# auto-detected one (the others are saved cities -- Laax, Waldkirch -- and must
+# never win). Each carries CITY_TODAY_TEMP, CITY_TODAY_WEATHER_TEXT ("Cloudy",
+# "Sunny", "Fog" ...), CITY_TODAY_ICON_NUM, humidity, wind and a date.
+#
+# Prints `<temp> <category> <epoch> <text>`, where category is one of
+# snow|rain|fog|clouds|clear, or nothing when the app has no entry at all.
+# Cached for 5 min: the app itself refreshes hourly, and every tick otherwise
+# pulls 85 KB over Wi-Fi for the same answer.
+WXDB=/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt
+watch_reading() {
+  c=tmp/season-watch.txt
+  now="$(date +%s)"
+  if [ -f "$c" ]; then
+    a="$(awk '{print $3}' "$c")"
+    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((now - a)) -lt 300 ] && { cat "$c"; return 0; } ;; esac
+  fi
+  mkdir -p tmp
+  "$SDB" -s "$DEV" pull "$WXDB" tmp/watch-weather.json >/dev/null 2>&1 || return 1
+  line="$(python3 - <<'PY' 2>/dev/null
+import json
+try:
+    d = json.load(open('tmp/watch-weather.json', encoding='utf-8', errors='replace'))
+except Exception:
+    raise SystemExit
+cities = d.get('WEATHER_INFO') or []
+cur = next((c for c in cities if c.get('CITY_LOC') == 'cityId:current'), None)
+if not cur:
+    raise SystemExit
+t = cur.get('CITY_TODAY_TEMP')
+if t is None:
+    raise SystemExit
+text = str(cur.get('CITY_TODAY_WEATHER_TEXT') or '')
+l = text.lower()
+if any(k in l for k in ('snow', 'sleet', 'hail')):
+    cat = 'snow'
+elif any(k in l for k in ('rain', 'shower', 'drizzle', 'thunder', 'storm')):
+    cat = 'rain'
+elif any(k in l for k in ('fog', 'mist', 'haze')):
+    cat = 'fog'
+elif any(k in l for k in ('cloud', 'overcast')):
+    cat = 'clouds'
+elif any(k in l for k in ('sun', 'clear')):
+    cat = 'clear'
+else:
+    # Fall back to the icon the app draws, for the three we have seen it use.
+    cat = {20: 'fog', 26: 'clouds', 32: 'clear'}.get(cur.get('CITY_TODAY_ICON_NUM'), '')
+when = cur.get('CITY_TODAY_DATE') or 0
+when = int(when) // 1000 if int(when) > 10**11 else int(when)
+print('%s %s %s %s' % (t, cat or '-', when, text.replace(' ', '_')))
+PY
+)"
+  [ -n "$line" ] || return 1
+  printf '%s\n' "$line" > "$c"
+  printf '%s\n' "$line"
+}
+
+# KEEP THE ON-WATCH RUNNER ALIVE.
+#
+# The watch decides and swaps for itself (wxswap.sh, wxswapd.sh) so the dial
+# follows the weather while this PC cannot reach it at all -- which is most of
+# the time, because a suspended watch answers nothing on 26101. Nothing on the
+# watch restarts that loop after a reboot (the rootfs is read-only and `sdb root
+# on` is refused, so there is no systemd unit to install), so every tick that
+# does find the watch awake re-installs and restarts it. That is the only thing
+# this PC needs to do for the dial now, and it is a no-op when the loop is up.
+ensure_watch_runner() {
+  have="$(w "test -f $ART/wxswap.sh && test -f $ART/wxswapd.sh && echo y")"
+  if [ "$have" != y ]; then
+    "$SDB" -s "$DEV" push tools/wxswap.sh "$ART/wxswap.sh" >/dev/null 2>&1 || return 0
+    "$SDB" -s "$DEV" push tools/wxswapd.sh "$ART/wxswapd.sh" >/dev/null 2>&1 || return 0
+    w "chmod 755 $ART/wxswap.sh $ART/wxswapd.sh" >/dev/null
+  fi
+  w "nohup sh $ART/wxswapd.sh >/dev/null 2>&1 &" >/dev/null
+}
+ensure_watch_runner
+
+# ARTWORK FOLLOWS THE BUILD. The stamps say which STATE is showing, not which
+# picture: after a design change (the frost was lightened from gain 0.72 to 0.45
+# on 6 Dec) the dial kept the old art forever, because "frost should be 1, frost
+# is 1" is a no-change. So compare the build's overlay with the watch's and push
+# on a difference, then let the swap below put it up if frost is the live state.
+FROST_ART="wordclock/theme/out/com.matrixzockt.wordclock/frost_on.png"
+if [ -f "$FROST_ART" ]; then
+  L="$(md5sum "$FROST_ART" | awk '{print $1}')"
+  R="$(w "md5sum $ART/frost_on.png 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$R" ] && [ "$L" != "$R" ]; then
+    say "(frost artwork differs from the build -- pushing)"
+    "$SDB" -s "$DEV" push "$FROST_ART" "$ART/frost_on.png" >/dev/null 2>&1
+    if [ "$(w "cat $FSTAMP 2>/dev/null")" = 1 ]; then
+      "$SDB" -s "$DEV" push "$FROST_ART" "$ART/frost.png" >/dev/null 2>&1
+    fi
+  fi
+fi
 
 # Current wind, in m/s, from the same free source and the same place as the
 # reading above. Cached for 30 min alongside it: this runs on a timer, and the
@@ -270,6 +415,46 @@ wind_reading() {
 want() {
   month="$(date +%-m)"
   tmp=""; code=""; when=""
+  # 1. THE WATCH'S OWN WEATHER APP, because that is the forecast the user is
+  # looking at. Whatever it says wins, at the place the watch resolved itself:
+  #   snow/rain fall, fog mists over (freezing fog is still fog), below zero
+  #   ices the pane whether or not the sky is cloudy, cloud drifts, sun petals.
+  # A -1 "Cloudy" morning is therefore frost -- not the model's fog (6 Dec), and
+  # not drifting clouds either.
+  wl="$(watch_reading 2>/dev/null)"
+  if [ -n "$wl" ]; then
+    wtmp="$(printf '%s' "$wl" | awk '{print $1}')"
+    wcat="$(printf '%s' "$wl" | awk '{print $2}')"
+    wwhen="$(printf '%s' "$wl" | awk '{print $3}')"
+    wtext="$(printf '%s' "$wl" | awk '{print $4}' | tr '_' ' ')"
+    noww="$(date +%s)"
+    wfresh=0
+    case "${wwhen:-}" in ''|*[!0-9]*) ;; *) [ $((noww - wwhen)) -lt 10800 ] && wfresh=1 ;; esac
+    if [ "$wfresh" = 1 ]; then
+      echo "(source: the watch's Weather app -- $wtmp C, \"$wtext\", updated $(( (noww - wwhen) / 60 )) min ago)" >&2
+      case "$wcat" in
+        snow) echo "snow 0 0"; return ;;
+        rain) echo "rain 0 0"; return ;;
+        fog)  echo "clear 0 1"; return ;;
+      esac
+      # Nothing is falling: below zero the pane ices over, whatever the app
+      # calls the sky -- an overcast at -1 is ice, not drifting cloud.
+      case "${wtmp:-}" in
+        ''|*[!0-9.-]*) ;;
+        *) [ "$(awk -v t="$wtmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')" = 1 ] \
+             && { echo "clear 1 0"; return; } ;;
+      esac
+      case "$wcat" in
+        clouds) echo "clouds 0 0"; return ;;
+        # Above freezing and sunny: petals. No wind state here on purpose: the
+        # same rule runs on the watch (wxswap.sh) from the app's own numbers,
+        # and the two must never disagree -- a gust band read from a differently
+        # scaled windspeed would make the dial flip every tick.
+        clear) echo "blossom 0 0"; return ;;
+      esac
+    fi
+  fi
+  # 2. Open-Meteo, when the watch's own app has no usable entry.
   line="$(w "cat /opt/usr/apps/org.matrix.wx/data/cache.txt 2>/dev/null" | head -1)"
   if [ -z "$line" ]; then
     line="$(pc_reading)"
@@ -282,9 +467,12 @@ want() {
     when="$(printf '%s' "$line" | awk '{print $3}')"
     vis="$(printf '%s' "$line" | awk '{print $4}')"
     precip="$(printf '%s' "$line" | awk '{print $5}')"
-    # 6th field: 1 when the air is saturated at this place. Empty for a line
-    # the watch wrote itself, which carries only the five fields above.
+    # 6th field: fog as a MEASUREMENT -- the model calls it fog (45/48) or you
+    # cannot see a kilometre. 7th: saturated air (RH >= 95 % with a dew spread
+    # under a degree). Empty for a line the watch wrote itself, which carries
+    # only the five fields above.
     fogflag="$(printf '%s' "$line" | awk '{print $6}')"
+    soggy="$(printf '%s' "$line" | awk '{print $7}')"
   fi
   now="$(date +%s)"
   fresh=0
@@ -295,15 +483,9 @@ want() {
     case "${code:-}" in
       71|72|73|74|75|76|77|85|86) echo "snow 0 0"; return ;;
     esac
-    # FOG IS VISIBILITY, not only a code. The model writes 45/48 when it calls
-    # the sky fog, and the station still reports under 1 km of visibility when
-    # it does not -- which is exactly when a phone's forecast says "fog".
-    # Checked before rain, because haze with a little drizzle in it reads as
-    # fog rather than as a wet pane.
-    # Saturation wins over a coarse visibility field: this morning the cell read
-    # 98 % humidity, a 0.3 degC dew spread and 51 (drizzle) -- the phone's own
-    # forecast calls that fog -- while `visibility` still said 21 km, which is a
-    # grid average and not what is standing at the street.
+    # FOG IS A MEASUREMENT, not a humidity reading: the model calls it fog
+    # (45/48), or you cannot see a kilometre. Checked before rain, because
+    # haze with a little drizzle in it reads as fog rather than as a wet pane.
     [ "${fogflag:-}" = 1 ] && { echo "clear 0 1"; return; }
     case "${vis:-}" in
       ''|*[!0-9.]*) ;;
@@ -311,37 +493,51 @@ want() {
            && { echo "clear 0 1"; return; } ;;
     esac
     # Fog beats the temperature: 45/48 IS fog, and freezing fog is still fog.
-    # This used to sit below the cold test, so a foggy morning at -1 fell into
-    # the "below zero" branch and drifted clouds instead of misting over.
     case "${code:-}" in
       45|48) echo "clear 0 1"; return ;;
     esac
     # RAIN HAS TO BE FALLING. A 6x code is the model's 15-minute bin, not a
-    # measurement: today it reported 61 at 6.1 C over 0.0 mm of precipitation
+    # measurement: on 3 Dec it reported 61 at 6.1 C over 0.0 mm of precipitation
     # and 26.7 km of visibility -- no rain anywhere near -- and the dial still
     # poured. So a rain code with nothing measured and the air still clear is
-    # cloud, not rain. In murk the code wins, because a trace reads as 0.0 mm.
+    # not rain; it falls through to the rules below (frost first, then cloud),
+    # because an overcast at -2 is a frosted pane and not a grey sky.
+    rain_code=0
     case "${code:-}" in
-      51|52|53|54|55|56|57|61|62|63|64|65|66|67|80|81|82|95|96|99)
-        case "${precip:-}" in
-          ''|*[!0-9.]*) echo "rain 0 0"; return ;;
-          *) if [ "$(awk -v p="$precip" -v v="${vis:-0}" \
-                     'BEGIN { print (p > 0 || v < 8000) ? 1 : 0 }')" = 1 ]; then
-               echo "rain 0 0"; return
-             fi
-             # A rain code with nothing falling is an overcast sky, not a clear
-             # one: never fall through to blossoms on a grey day.
-             echo "clouds 0 0"; return ;;
-        esac ;;
+      51|52|53|54|55|56|57|61|62|63|64|65|66|67|80|81|82|95|96|99) rain_code=1 ;;
     esac
-    # No precipitation and freezing: the pane ices over. Frost overwrites cloud
-    # -- an overcast at -4 is still a frosted pane, and a frosted one is the only
-    # state that says "below zero" at all (drifting clouds look identical at
-    # +10). It goes on the empty `clear` strip, because ice with cloud passing
-    # behind it reads as two weathers at once.
+    if [ "$rain_code" = 1 ]; then
+      case "${precip:-}" in
+        ''|*[!0-9.]*) echo "rain 0 0"; return ;;
+        *) [ "$(awk -v p="$precip" -v v="${vis:-0}" \
+                  'BEGIN { print (p > 0 || v < 8000) ? 1 : 0 }')" = 1 ] \
+             && { echo "rain 0 0"; return; } ;;
+      esac
+    fi
+    # BELOW ZERO THE PANE ICES OVER, and this outranks every dry state. Frost
+    # overwrites cloud -- an overcast at -4 is still a frosted pane, and frost
+    # is the only state that says "below zero" at all (drifting clouds look
+    # identical at +10). It goes on the empty `clear` strip, because ice with
+    # cloud passing behind it reads as two weathers at once.
+    #
+    # It sits ABOVE the saturated-air rule on purpose. That rule is a guess
+    # about mist from two numbers, and on 6 Dec it guessed wrong: -1 C, 96 % RH
+    # and a 0.5 C dew spread with a clear sky misted the dial over on a cold,
+    # dry, cloudless morning. Frost is what -1 C looks like; mist is what
+    # saturated air above freezing looks like.
     if [ -n "$tmp" ]; then
       cold="$(awk -v t="$tmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')"
       [ "$cold" = 1 ] && { echo "clear 1 0"; return; }
+    fi
+    # SATURATED MILD AIR IS MIST. Above freezing, RH >= 95 % with a dew spread
+    # under a degree is air you can see through -- on 3 Dec the cell read 21 km
+    # of visibility, a grid average, while the street was saturated and
+    # drizzling and the phone's own forecast said fog. Below zero the same two
+    # numbers are just a cold, damp morning, and the frost rule above has
+    # already taken that case.
+    if [ "${soggy:-}" = 1 ] \
+       && [ "$(awk -v t="${tmp:-0}" 'BEGIN { print (t > 0) ? 1 : 0 }')" = 1 ]; then
+      echo "clear 0 1"; return
     fi
     # Wind, when it is actually blowing. It outranks the two dry states -- a
     # windy day should show wind rather than petals or drifting cloud -- but not
@@ -353,9 +549,11 @@ want() {
       lvl="$(wind_level "$wind")"
       [ -n "$lvl" ] && { echo "$lvl 0 0"; return; }
     fi
-    # Overcast or broken cloud: clouds drifting past, nothing falls. This is
-    # NOT the fog state -- fog is code 45/48, handled above, and the pane misting
-    # over is how fog looks. An overcast sky is cloud you can see moving.
+    # A rain code that measured nothing is an overcast sky, not a clear one:
+    # never fall through to blossoms on a grey day. After wind, so gusts still
+    # show on an overcast day.
+    [ "$rain_code" = 1 ] && { echo "clouds 0 0"; return; }
+    # Overcast or broken cloud: clouds drifting past, nothing falls.
     case "${code:-}" in
       2|3) echo "clouds 0 0"; return ;;
     esac
@@ -498,7 +696,19 @@ fi
 
 changed=0
 
-if [ "$CURRENT" != "$NAME" ] || [ -n "${REFRESH:-}" ]; then
+# `blossom` maps to the live name itself (`petals`), so copying petals_NNN.png
+# over petals_NNN.png is "cp: are the same file" and the swap refused itself.
+# Nothing needs copying in that case -- only the stamp -- but after a face
+# re-install the frames may hold another strip, and then petals_*.png still is
+# the right source. Either way the copy loop has no work to do.
+if [ "$NAME" = "petals" ]; then
+  OUT="$(w "printf '%s\n' petals > $STAMP && echo swapped:petals")"
+  say "$OUT"
+  case "$OUT" in
+    *"swapped:petals"*) changed=1 ;;
+    *) say "REFUSED: the strip stamp did not take"; exit 1 ;;
+  esac
+elif [ "$CURRENT" != "$NAME" ] || [ -n "${REFRESH:-}" ]; then
   # One copy per frame, done in a single shell so nothing crosses the link but
   # the command. The count is read FROM THE DEVICE, not assumed: it was pinned at
   # 300 when the strips were 300 frames, and after they grew to 600 every frame

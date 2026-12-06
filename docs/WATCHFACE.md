@@ -591,13 +591,24 @@ now takes the strip and both overlays from the current stamps.
 
 The sources, in order of how close they are to the watch:
 
-1. the watch's own wx app cache (`/opt/usr/apps/org.matrix.wx/data/cache.txt`,
+1. **the watch's own Weather app** — the forecast the user is actually reading
+   on the wrist, at the place the watch resolved from the phone's GPS. Its
+   database (`/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt`)
+   holds one `WEATHER_INFO` object per city, and the one whose `CITY_LOC` is
+   `cityId:current` carries `CITY_TODAY_TEMP`, `CITY_TODAY_WEATHER_TEXT`
+   (`Cloudy`, `Sunny`, `Fog` …), `CITY_TODAY_ICON_NUM`, humidity and wind.
+   That is what the dial follows now, because it is what you can check against
+   the window: on 6 Dec the app said **−1 °C, "Cloudy"** for Espelkamp while
+   Open-Meteo's grid insisted on fog and 200 m of visibility. −1 °C and
+   "Cloudy" is frost — ice on the glass, not mist — and that is the state the
+   rules pick from the app's own numbers;
+2. the watch's wx app cache (`/opt/usr/apps/org.matrix.wx/data/cache.txt`,
    `<temp> <wmo code> <epoch> …`, fresh within 6 h) — **not installed on this
    watch today**, so in practice this branch is untested;
-2. Open-Meteo from this PC, **located by the watch's own Weather app**, cached
-   30 min in `tmp/season-weather.txt` (`<temp> <code> <epoch> <vis> <precip>
-   <fog>`);
-3. the calendar alone when neither answers — Dec–Feb clouds, else blossom — with
+3. Open-Meteo from this PC, still **located by the watch's own Weather app**,
+   cached 10 min in `tmp/season-weather.txt` (`<temp> <code> <epoch> <vis>
+   <precip> <fog> <mist>`) — the fallback for when the app has no entry;
+4. the calendar alone when neither answers — Dec–Feb clouds, else blossom — with
    no claim at all about the sky.
 
 The rules, in order, on WMO codes:
@@ -605,12 +616,29 @@ The rules, in order, on WMO codes:
 | code                                        | dial                                   |
 | ------------------------------------------- | -------------------------------------- |
 | 71–77, 85, 86 (snow)                        | snow strip, nothing over               |
-| 51–57, 61–67, 80–82, 95–99 (drizzle/rain/showers/thunder) | rain strip, nothing over |
-| 45, 48 (fog — outranks the temperature: freezing fog is still fog) | **nothing falls**, fog overlay on |
-| anything else, temperature ≤ 0 (frost **overwrites** cloud) | empty `clear` strip with **frost overlay on** — the pane ices over, nothing falls |
+| 45, 48 **or visibility < 1 km** (fog — outranks the temperature: freezing fog is still fog) | **nothing falls**, fog overlay on |
+| 51–57, 61–67, 80–82, 95–99 (drizzle/rain/showers/thunder) **with something falling** | rain strip, nothing over |
+| temperature ≤ 0, nothing falling (frost **overwrites** cloud, and beats the mist guess below) | empty `clear` strip with **frost overlay on** — the pane ices over, nothing falls |
+| above 0 °C with RH ≥ 95 % and a dew spread ≤ 1 °C (saturated mild air = mist) | **nothing falls**, fog overlay on |
 | wind_speed ≥ 7 m/s (outranks the rows below, not snow or rain) | wind strip, by band (below) |
-| 2, 3 (overcast, broken cloud)               | **clouds drift past**, nothing falls   |
+| 2, 3, or a rain code that measured **0.0 mm** (overcast, broken cloud) | **clouds drift past**, nothing falls |
 | 0, 1 (clear sky)                            | blossom                                |
+
+Frost moved **above** the mist row on 6 Dec, because the mist row is a guess and
+frost is not. The watch read −1 °C on a clear, cloudless, dry morning and the
+dial was still misted over: the reading was 96 % humidity with a 0.5 °C dew
+spread, the old single `fog` flag treated that as fog, and nothing above it could
+rescue the case — a saturated sky below zero is simply a cold, damp morning, and
+what −1 °C looks like is ice on the glass. Saturation now decides mist only
+ABOVE freezing, where it genuinely is mist (the 3 Dec case), and the flag is
+two fields instead of one (`<fog>` = code 45/48 or under 1 km, `<mist>` =
+saturated air). `tools/season-rules-test.sh` holds the readings that pin this
+down — −1 °C with clear air, the 3 Dec fog morning, code 61 over 0.0 mm at
+both +2 and −2 °C — and runs them without a watch or a network:
+
+```sh
+tools/season-rules-test.sh      # 13 of 13 passed, 0 failed
+```
 
 Two of those rows became measurements rather than codes on 3 Dec, because the
 code alone lied twice in one morning:
@@ -622,8 +650,9 @@ means fog, checked before rain (haze with a little drizzle in it reads as fog).
 - **Rain has to be falling.** The reading was code 61 at 6.1 °C with **0.0 mm of
 precipitation and 26.7 km of visibility** — no rain anywhere — and the dial
 poured, because the rule only read the code, which is the model's 15-minute bin.
-A rain code with nothing measured and the air still clear is now `clouds`; in
-murk the code wins, because a trace reads as 0.0 mm.
+A rain code with nothing measured and the air still clear now falls through to
+the rows below it (frost at −2 °C, otherwise `clouds`); in murk the code wins,
+because a trace reads as 0.0 mm.
 
 Neither of those helps if the coordinates are wrong, and by default they were:
 `ip-api` answers with the **ISP's city**, and on 3 Dec it answered **Hanover**
@@ -919,10 +948,42 @@ single `<g filter>` — one blur per path made the rasteriser blur thousands of
 separate rasters and cost three minutes per rebuild.
 
 Legibility now rests on the overall weight rather than on a thin centre: the
-layer sits at `FROST_GAIN` 0.72, which is deliberately light enough that "TWO /
-THIRTY EIGHT" keeps its contrast through it. `FROST_SEED` fixes the whole
-pattern (a rebuild is the same window) and `FROST_GAIN` scales it from one
-number.
+layer sits at `FROST_GAIN` **0.45**, which is light enough that "TWO / THIRTY
+EIGHT" keeps its contrast through it. `FROST_SEED` fixes the whole pattern (a
+rebuild is the same window) and `FROST_GAIN` scales it from one number.
+
+It was 0.72 until 6 Dec, when the frozen dial on the wrist read as **too
+strong**: at that gain the veil lifts the whole pane a few steps to grey and the
+crystals come up with it, so the ice looks painted on the glass rather than in
+it. 0.45 keeps the fern and its dark refraction halo and drops the veil to about
+2–3 % white. Nothing else about the art changed — same seed, same crystals, same
+blue; only the weight.
+
+Gain alone was not enough to answer "still too much ice, make it more
+transparent": it scales brightness, so turning it down also dims the crystals.
+`FROST_OPACITY` (0.55) scales the finished layer against the dial underneath
+instead, which is the difference between a surface you look at and glass you
+look through — the ferns stay, the film over the time goes. 1.0 restores the old
+weight without touching the drawing. Rebuild it on its own without touching the other 1 100
+images:
+
+```sh
+python3 - <<'PY'
+import sys; sys.path.insert(0, 'wordclock/theme'); import gen
+face = 'wordclock/theme/out/com.matrixzockt.wordclock'
+gen.render_hi('frost_on.png', face, gen.frost_layer(), background=False)
+PY
+```
+
+`frost.png` in the build stays the **off** copy (`frost_off.png`), because it is the
+state a fresh face install starts in; `season.sh` swaps the live name on the
+device.
+
+Pushing the new art to the watch means copying **both** `frost_on.png` and, when
+frost is the live state, `frost.png` there: the stamps say which state is
+showing, not which artwork, so a swap would otherwise skip the layer that
+changed. `tools/season.sh` does that by itself now — it compares the build's
+`frost_on.png` with the watch's on every tick and pushes when they differ.
 
 The words stay legible for two reasons, in this order: the frost is drawn
 **under** them (its group is right after `bg`, before hour/minutes/date/temp), so

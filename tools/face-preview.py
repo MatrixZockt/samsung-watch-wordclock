@@ -61,6 +61,8 @@ def main():
     ap.add_argument("--petal", type=int, default=37)
     ap.add_argument("--fog", default=None)
     ap.add_argument("--fogframe", type=int, default=0)
+    ap.add_argument("--frost", action="store_true",
+                    help="meter the live frost.png over the background")
     ap.add_argument("--scale", type=int, default=1)
     ap.add_argument("--bezel", action="store_true")
     ap.add_argument("--out", default=os.path.join(ROOT, "tmp", "preview.png"))
@@ -78,6 +80,11 @@ def main():
     # The engine's group order, top to bottom: bg, fog, petals, hour, minutes,
     # weekday, month, day, temp.
     layers = [face("bg.png")]
+    # frost sits between the background and everything else (the XML's group
+    # order is bg, frost, fog, petals, then the type) -- so a preview with
+    # --frost is the -1 C dial the watch actually plays.
+    if a.frost:
+        layers.append(face("frost.png"))
     if a.fog:
         layers.append(face("fog_%s_%03d.png" % (a.fog, a.fogframe)))
     else:

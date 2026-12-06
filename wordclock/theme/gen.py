@@ -765,7 +765,19 @@ def particle_layer(frame, kind):
 FROST_R = 178            # the disc the panel is clipped to
 FROST_INK = "#e6f3fc"
 FROST_SEED = 0x0F2C
-FROST_GAIN = 0.72        # one knob for "too faint" / "too milky" on the panel
+# One knob for "too faint" / "too milky" on the panel. 0.72 read as a strong
+# pane -- the veil lifted the whole dial a few steps to grey and the crystals
+# came up with it, so the ice looked painted on rather than sitting in the
+# glass. 0.45 keeps the fern plus its dark refraction halo readable and drops
+# the veil to about 2-3 % of white, which is what rime looks like at arm's
+# length. Raise it again if the ice disappears in daylight.
+FROST_GAIN = 0.45
+# ... and one for how see-through the finished pane is. Gain scales the ice's
+# brightness; this scales the whole layer against the dial underneath, because
+# "too much ice" on the wrist meant the pane still read as a surface you look AT
+# rather than glass you look THROUGH. 0.55 keeps the ferns while the time sits
+# on top of the dial rather than behind a film; 1.0 restores the old weight.
+FROST_OPACITY = 0.55
 
 
 def frost_layer():
@@ -1011,7 +1023,8 @@ def frost_layer():
         '</g>',
     ]
 
-    return f'<defs>{"".join(defs)}</defs>' + "".join(body)
+    return (f'<defs>{"".join(defs)}</defs>'
+            f'<g opacity="{FROST_OPACITY:.3f}">' + "".join(body) + '</g>')
 
 
 # --- clouds ---------------------------------------------------------------
