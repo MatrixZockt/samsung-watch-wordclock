@@ -448,7 +448,7 @@ no longer shows the seam.
 | wind    | 4 thin gusts (4–5 px) crossing the dial, one at a time | `wind_000…599` |
 | wind_strong | 6 gusts, same drawing, nearer each other        | `wind_strong_000…599` |
 | wind_gale  | 8 gusts, faster glide, two on the dial at once  | `wind_gale_000…599` |
-| frost   | overlay, not a strip: the whole dial iced over        | `frost_on/off.png` |
+| ice     | the whole pane iced over — a strip of ONE picture, hardlinked over the 600 live names (an overlay is never re-read; see §8.7) | `ice.png` |
 | fog     | overlay, not a strip: one of five mist designs (below) | `fog_on/off.png`  |
 
 ### The fog designs
@@ -798,11 +798,13 @@ chosen at all, and an unreachable API means no wind state rather than a guess
 (§8.7 lists the sources). `tools/season.sh wind_strong` (or `wind_gale`) is the
 same preview override as any other strip; the next plain run reconsiders.
 
-Exactly one state is shown: every run of the script writes the strip, the frost
-and the fog together, and a forced strip clears both overlays, so a rainy dial
-can never also be frosted. A month only decides when there is no reading at all:
-a month is a season, not a forecast. Snow beats rain beats frost and fog, so a
-freezing rain shows rain rather than a white dial.
+Exactly one state is shown: every run of the script writes the strip and the mist
+together, and a forced strip clears the mist, so a rainy dial can never also be
+misted. A month only decides when there is no reading at all: a month is a
+season, not a forecast. Snow beats rain beats ice and fog, so a freezing rain
+shows rain rather than a white dial. The frozen pane is not an overlay at all —
+it is the `ice` strip linked over the live frame names, because an overlay on top
+of the strip is what left two weathers on the glass at once.
 
 Rain therefore only ever appears on a wet WMO code — there is no standing force.
 `tools/season.sh rain` is a *preview* override and says so; the next plain run
@@ -844,12 +846,37 @@ handshake, and the first connection needs the **Allow** tap on the watch. sdb
 says `offline` (or drops to `failed to connect`) until that tap, and the retry
 loop in `connect()` exists for exactly that window.
 
-Both overlays are one static image each, `frost.png` and `fog.png`, swapped
-between `<name>_on.png` and an empty `<name>_off.png` by the same script —
-**not** by an XML condition, even though a condition *can* hold a static image,
-because each rule reads the temperature and the sky at once and one condition
-cannot read two sources. They are drawn right after `bg`, in both the normal and
-the ambient groups, so the always-on dial frosts or mists too at no redraw cost.
+**The ice is a STRIP, not an overlay — measured, 6 Dec.** This is the one place
+in the face where the obvious design does not work, and it produced the worst
+bug in the project, so it is written down properly.
+
+What was tried, in order, on the watch:
+
+| drawn as | result |
+|---|---|
+| one `<image>` (`frost.png`) | decoded once at face load, **never** re-read: swapping it under a live dial did nothing until the face was re-picked by hand |
+| a 4-frame `<image-set>` of identical frames | same: the engine answers a short set from its decode cache |
+| the 600-frame season strip under it | **updated live, every time** |
+
+So the dial wore the freezing morning's ice over the afternoon's cloud — two
+weathers on the glass at once, and no tick of `season.sh` could take it off —
+while the strip beside it followed the sky perfectly. Only 600 paths being
+cycled makes the engine decode from disk again.
+
+Hence: freezing is a **strip state**. `ice.png` is the frozen pane, and
+`gen.py` also emits `blossom_*.png` so blossom has a name of its own — the
+`petals_*.png` names are the LIVE set that every swap writes, and a state that
+is itself 600 frames of one picture has to be able to overwrite them and still
+leave a way back. The swap links `ice.png` over all 600 live names (one inode,
+not 132 MB of copies), and every strip copy does `rm -f` first, because a
+`cp -f` over a hardlink rewrites the shared inode and would leave 600 copies of
+one picture. `tools/season.sh` and the on-watch `wxswap.sh` both do this; the
+`ice` state is chosen at or below 0 °C with nothing falling.
+
+The **fog** stays an overlay (300 frames, drawn right after `bg`, in the normal
+and the ambient groups), because 300 paths is enough to be re-read — and because
+mist is not a whole-pane state the way ice is. It is never on with ice or
+precipitation: `season.sh` writes the strip and the mist together.
 
 The fog overlay is the third state and deliberately the faintest: a vertical
 veil (0.045 alpha at the top to 0.135 at the bottom) plus six radial blobs at
@@ -971,19 +998,22 @@ images:
 python3 - <<'PY'
 import sys; sys.path.insert(0, 'wordclock/theme'); import gen
 face = 'wordclock/theme/out/com.matrixzockt.wordclock'
-gen.render_hi('frost_on.png', face, gen.frost_layer(), background=False)
+gen.render_hi('ice.png', face, gen.frost_layer(), background=False)
 PY
 ```
 
-`frost.png` in the build stays the **off** copy (`frost_off.png`), because it is the
-state a fresh face install starts in; `season.sh` swaps the live name on the
-device.
+`ice.png` is the whole frozen pane — one file, and the dial re-reads it every
+frame because it is played as the strip. `gen.py` deletes `frost.png`,
+`frost_on/off.png` and any `frost_NNN.png` so a stale overlay cannot ship or be
+picked up by old tooling.
 
-Pushing the new art to the watch means copying **both** `frost_on.png` and, when
-frost is the live state, `frost.png` there: the stamps say which state is
-showing, not which artwork, so a swap would otherwise skip the layer that
-changed. `tools/season.sh` does that by itself now — it compares the build's
-`frost_on.png` with the watch's on every tick and pushes when they differ.
+Pushing new art to the watch is one file: `tools/season.sh` compares the build's
+`ice.png` with the watch's on every tick and pushes when it differs. A dial that
+is currently iced is already linked to it, so the next frame shows the change.
+`wxswap.sh` decides the state
+state from the pixels (`frost_000.png` against the on/off art), not just from
+`.frost`, because a face re-install re-extracts the OFF frames while the stamp
+still says 1.
 
 The words stay legible for two reasons, in this order: the frost is drawn
 **under** them (its group is right after `bg`, before hour/minutes/date/temp), so

@@ -19,9 +19,16 @@
 #   Snow / Sleet / Hail      -> snow strip, nothing over
 #   Rain / Shower / Thunder  -> rain strip, nothing over
 #   Fog / Mist / Haze        -> nothing falls, fog haze on the glass
-#   nothing falling, <= 0 C  -> the pane ices over (frost), whatever the sky is
+#   nothing falling, <= 0 C  -> the ice strip (the whole pane iced over), nothing
+#                               falling, whatever the sky is
 #   Cloudy / Overcast        -> clouds drifting past
 #   Sunny / Clear            -> blossom petals
+#
+# THE ICE IS A STRIP OF ONE PICTURE. It used to be an overlay of its own, first
+# a still and then four frames, and neither was ever re-read: the dial kept last
+# night's ice over the afternoon's cloud until the face was changed by hand. The
+# 600-frame strip is re-read every frame, so freezing is a strip state here:
+# `ice.png` is hardlinked over the live petals_*.png names.
 #
 # A reading the rules cannot place leaves the dial exactly as it is: this runs
 # unattended every 15 minutes, and guessing is worse than waiting one tick.
@@ -41,7 +48,6 @@ DB="${DB:-/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt}"
 [ -f "$ART/.weather-test" ] && DB="$ART/.weather-test"
 LOG="$ART/.wxswap.log"
 STAMP="$ART/.season"
-FSTAMP="$ART/.frost"
 GSTAMP="$ART/.fog"
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
@@ -87,16 +93,16 @@ cat="$(cat_of "$text")"
 cold="$(awk -v t="$temp" 'BEGIN { print (t <= 0) ? 1 : 0 }' 2>/dev/null)"
 
 case "$cat" in
-  snow) WISH=snow;    FROST=0; FOG=0 ;;
-  rain) WISH=rain;    FROST=0; FOG=0 ;;
-  fog)  WISH=clear;   FROST=0; FOG=1 ;;
+  snow) WISH=snow;    FOG=0 ;;
+  rain) WISH=rain;    FOG=0 ;;
+  fog)  WISH=clear;   FOG=1 ;;
   *)
     if [ "$cold" = 1 ]; then
-      WISH=clear; FROST=1; FOG=0
+      WISH=ice; FOG=0
     else
       case "$cat" in
-        clouds) WISH=clouds;  FROST=0; FOG=0 ;;
-        clear)  WISH=blossom; FROST=0; FOG=0 ;;
+        clouds) WISH=clouds;  FOG=0 ;;
+        clear)  WISH=blossom; FOG=0 ;;
         *) [ "$DRY" = 1 ] && echo "cannot place \"$text\" at $temp C; dial untouched"
            [ "$DRY" = 0 ] && say "cannot place \"$text\" at $temp C; dial untouched"
            exit 0 ;;
@@ -104,7 +110,12 @@ case "$cat" in
     fi ;;
 esac
 
-NAME="$(printf '%s' "$WISH" | sed 's/blossom/petals/')"
+# Blossom has its own frames (`blossom_*`, gen.py); an older dial without them
+# still uses the live `petals_*` name, which is what blossom used to be.
+NAME="$WISH"
+if [ "$NAME" = blossom ] && [ ! -f "$ART/blossom_000.png" ]; then
+  NAME=petals
+fi
 
 # What the dial is showing now, by looking at the pixels -- the stamps can lie
 # (a face re-install resets the frames while .season still names the old strip).
@@ -113,39 +124,49 @@ now_strip="$(head -1 "$STAMP" 2>/dev/null)"
 a="$(md5sum "$ART/petals_037.png" 2>/dev/null | cut -d' ' -f1)"
 b="$(md5sum "$ART/${NAME}_037.png" 2>/dev/null | cut -d' ' -f1)"
 if [ -n "$a" ] && [ "$a" = "$b" ]; then now_strip="$NAME"; fi
-now_frost="$(head -1 "$FSTAMP" 2>/dev/null)"
-[ -n "$now_frost" ] || now_frost=0
 now_fog="$(head -1 "$GSTAMP" 2>/dev/null)"
 [ -n "$now_fog" ] || now_fog=0
 
 if [ "$DRY" = 1 ]; then
-  echo "sky     : $temp C \"$text\" -> $WISH (frost $FROST, fog $FOG)"
-  echo "on dial : $now_strip (frost $now_frost, fog $now_fog)"
+  echo "sky     : $temp C \"$text\" -> $WISH (fog $FOG)"
+  echo "on dial : $now_strip (fog $now_fog)"
   exit 0
 fi
 
 changed=0
 
 if [ "$now_strip" != "$NAME" ]; then
-  total="$(ls "$ART/${NAME}_"[0-9][0-9][0-9].png 2>/dev/null | wc -l)"
-  if [ "$total" -lt 2 ]; then
-    say "refused: $NAME strip is missing on the watch"; exit 1
+  total="$(ls "$ART/petals_"[0-9][0-9][0-9].png 2>/dev/null | wc -l)"
+  [ "$total" -gt 0 ] || total=600
+  if [ "$NAME" = ice ]; then
+    # one inode, 600 names: the pane is one picture, and hardlinks make a
+    # freezing transition cost a file write instead of 132 MB of copies
+    i=0
+    while [ "$i" -lt "$total" ]; do
+      n="$(printf '%03d' "$i")"
+      rm -f "$ART/petals_$n.png"
+      ln "$ART/ice.png" "$ART/petals_$n.png" 2>/dev/null \
+        || cp -f "$ART/ice.png" "$ART/petals_$n.png" \
+        || { say "ice link failed at $n"; exit 1; }
+      i=$((i + 1))
+    done
+  else
+    if [ ! -f "$ART/${NAME}_000.png" ]; then
+      say "refused: $NAME strip is missing on the watch"; exit 1
+    fi
+    i=0
+    while [ "$i" -lt "$total" ]; do
+      n="$(printf '%03d' "$i")"
+      # rm first: after the ice the live names are HARDLINKS of ice.png, and a
+      # plain `cp -f` over one would rewrite the shared inode -- every frame
+      # becoming the same picture, two weathers in a new costume.
+      rm -f "$ART/petals_$n.png"
+      cp -f "$ART/${NAME}_$n.png" "$ART/petals_$n.png" \
+        || { say "copy failed at $n"; exit 1; }
+      i=$((i + 1))
+    done
   fi
-  i=0
-  while [ "$i" -lt "$total" ]; do
-    n="$(printf '%03d' "$i")"
-    cp -f "$ART/${NAME}_$n.png" "$ART/petals_$n.png" || { say "copy failed at $n"; exit 1; }
-    i=$((i + 1))
-  done
   printf '%s\n' "$NAME" > "$STAMP"
-  changed=1
-fi
-
-if [ "$now_frost" != "$FROST" ]; then
-  src=frost_off.png
-  [ "$FROST" = 1 ] && src=frost_on.png
-  cp -f "$ART/$src" "$ART/frost.png" || { say "frost copy failed"; exit 1; }
-  printf '%s\n' "$FROST" > "$FSTAMP"
   changed=1
 fi
 
@@ -173,7 +194,7 @@ if [ "$now_fog" != "$FOG" ]; then
 fi
 
 if [ "$changed" = 1 ]; then
-  say "sky $temp C \"$text\" -> $WISH (frost $FROST, fog $FOG)"
+  say "sky $temp C \"$text\" -> $WISH (fog $FOG)"
 else
   say "sky $temp C \"$text\" -> $WISH, already showing it"
 fi

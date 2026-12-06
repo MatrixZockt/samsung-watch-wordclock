@@ -779,6 +779,27 @@ FROST_GAIN = 0.45
 # on top of the dial rather than behind a film; 1.0 restores the old weight.
 FROST_OPACITY = 0.55
 
+# THE ICE IS A STRIP STATE, NOT AN OVERLAY. Measured on the watch, 6 Dec:
+#
+#   * a plain `<image>` (the old `frost.png`) is decoded once at face load and
+#     NEVER re-read, so replacing the file under a running dial changed nothing
+#     until the face was re-picked -- the dial wore last night's ice over the
+#     afternoon's cloud, two weathers on the glass at once;
+#   * an `<image-set>` of four identical frames was tried next and behaved the
+#     same way (the engine answers a small set from its decode cache);
+#   * the 600-frame season strip under it DID update live, every time (the
+#     engine thrashes its cache cycling 600 paths, so each frame is decoded
+#     from disk).
+#
+# So the frost is not drawn in a group of its own any more: it IS one of the
+# strips the chooser can pick. `ice.png` is the frozen pane, and when the rules
+# say freeze, tools/season.sh (or the on-watch wxswap.sh) links that one file
+# over the 600 live `petals_*.png` names -- a hardlink per frame, so a freezing
+# morning costs one inode instead of 132 MB of copies. The engine plays it like
+# any other strip, and it changes by itself with no face re-pick.
+ICE = "ice"
+ICE_PNG = "ice.png"
+
 
 def frost_layer():
     """The frozen pane: rim rime, fern crystals growing inward, thin middle."""
@@ -1841,6 +1862,19 @@ def main():
             render("%s%03d.png" % (prefix, s), out,
                    particle_layer(s, kind), background=False)
 
+    # THE BLOSSOM STRIP GETS ITS OWN NAME TOO. `petals_*.png` is the LIVE set --
+    # the names the XML plays and every swap writes -- so a state that is itself
+    # 600 frames of one picture (the ice, see ICE) has to be able to overwrite
+    # them and still leave a way back. Blossom used to exist only as `petals_*`;
+    # it keeps a private copy under `blossom_*` (600 small files) so the chooser
+    # can always name it, whichever state the dial is in.
+    for old in os.listdir(out):
+        if old.startswith("blossom_") and old.endswith(".png"):
+            os.unlink(os.path.join(out, old))
+    for s in range(PETAL_FRAMES):
+        shutil.copyfile(os.path.join(out, "petals_%03d.png" % s),
+                        os.path.join(out, "blossom_%03d.png" % s))
+
     # the cloud strip: the "cold and dry" state is drifting cloud, not a frost
     # over the whole pane (see the note above cloud_layer).
     for old in os.listdir(out):
@@ -1872,22 +1906,21 @@ def main():
         shutil.copyfile(os.path.join(out, "clear_000.png"),
                         os.path.join(out, "clear_%03d.png" % s))
 
-    # frost and fog: two overlays, each live-swapped between its artwork and an
-    # empty frame. They describe different skies (a freeze, a cloud layer) and
-    # the chooser turns on at most one of them.
-    for old in (["frost.png", "frost_on.png", "frost_off.png",
+    # the frozen pane, as ONE strip state (see ICE): the chooser links this over
+    # the live petals_*.png names, so it needs no frames of its own and no group
+    # of its own. Supersampled: see render_hi -- the frost is the one layer whose
+    # detail is finer than a pixel. The old `frost*.png` stills and the frozen
+    # frames that replaced them are removed here so a stale copy cannot ship and
+    # be picked up by anything that still thinks the ice is an overlay.
+    for old in (["frost.png", "frost_on.png", "frost_off.png", ICE_PNG,
                  "fog.png", "fog_on.png", "fog_off.png"]
+                + ["frost_%03d.png" % s for s in range(64)]
                 + ["fog_%s_on.png" % s for s in FOG_STYLES]
                 + ["fog_%s_preview.png" % s for s in FOG_STYLES]):
         p = os.path.join(out, old)
         if os.path.exists(p):
             os.unlink(p)
-    # Supersampled: see render_hi. The frost is the one layer whose detail is
-    # finer than a pixel.
-    render_hi("frost_on.png", out, frost_layer(), background=False)
-    render("frost_off.png", out, "", background=False)
-    shutil.copyfile(os.path.join(out, "frost_off.png"),
-                    os.path.join(out, "frost.png"))
+    render_hi(ICE_PNG, out, frost_layer(), background=False)
     # Every fog design is generated, and `fog_on.png` (the file the dial reads)
     # is a copy of the default: one layer is a choice now, so the designs can
     # be swapped without touching the XML or the rules.
@@ -2009,16 +2042,13 @@ def main():
 \t\t</group>
 '''
 
+
+
     def groups(attr, petals=True):
         return f'''\t<groups{attr}>
 \t\t<group name="bg" x="0" y="0" width="360" height="360">
 \t\t\t<part type="image" x="0" y="0" width="360" height="360">
 \t\t\t\t<image filepath="{PREFIX}bg.png"/>
-\t\t\t</part>
-\t\t</group>
-\t\t<group name="frost" x="0" y="0" width="360" height="360">
-\t\t\t<part type="image" x="0" y="0" width="360" height="360">
-\t\t\t\t<image filepath="{PREFIX}frost.png"/>
 \t\t\t</part>
 \t\t</group>
 {fog_group if petals else fog_aod}{petal_group if petals else ""}\t\t<group name="hour" x="0" y="0" width="360" height="360">

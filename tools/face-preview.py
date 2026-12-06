@@ -62,7 +62,7 @@ def main():
     ap.add_argument("--fog", default=None)
     ap.add_argument("--fogframe", type=int, default=0)
     ap.add_argument("--frost", action="store_true",
-                    help="meter the live frost.png over the background")
+                    help="draw the ice (ice.png -- the frozen pane) under the type")
     ap.add_argument("--scale", type=int, default=1)
     ap.add_argument("--bezel", action="store_true")
     ap.add_argument("--out", default=os.path.join(ROOT, "tmp", "preview.png"))
@@ -84,7 +84,9 @@ def main():
     # order is bg, frost, fog, petals, then the type) -- so a preview with
     # --frost is the -1 C dial the watch actually plays.
     if a.frost:
-        layers.append(face("frost.png"))
+        # The frozen pane is a strip state now: the live petals_* names hold
+        # ice.png when the dial is iced, so the preview draws that one picture.
+        layers.append(face("ice.png"))
     if a.fog:
         layers.append(face("fog_%s_%03d.png" % (a.fog, a.fogframe)))
     else:

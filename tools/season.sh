@@ -2,25 +2,36 @@
 # Pick the weather the word clock is showing.
 #
 #   tools/season.sh                 # read the weather, swap if it changed
-#   tools/season.sh clouds          # force a strip: blossom|snow|rain|clouds|clear
-#   tools/season.sh frost           # preview a freeze: clear strip + frost
+#   tools/season.sh clouds          # force a strip:
+#                                   #   blossom|snow|rain|clouds|clear|ice|wind*
+#   tools/season.sh ice             # preview a freeze (alias: frost)
 #   tools/season.sh fog             # preview overcast: clear strip + fog
 #   tools/season.sh --status        # what is on the dial now, and what it should be
 #
 # WHY THIS EXISTS
 #
-# The face ships four 300-frame strips (blossom, snow, rain, clear) and two
-# static overlays (frost, fog), but the engine will not choose between them: a
-# `<condition>` branch resolves to one static image and cannot hold an
-# `<image-set>`. Two installs proved it -- the conditioned strips drew nothing at
-# all, and not even the `<default>` branch came up. So the choice is made here,
-# and it works because the engine re-reads ARTWORK live (only the XML needs a
-# face re-pick): copying the chosen strip over the `petals_000..299.png` names,
-# and the overlays over `frost.png` / `fog.png`, changes the dial within a frame
-# or two with no tap on the watch.
+# The face ships 600-frame strips (blossom, snow, rain, clouds, clear, ice, the
+# three wind bands) and one mist overlay (fog), but the engine will not choose
+# between them: a `<condition>` branch resolves to one static image and cannot
+# hold an `<image-set>`. Two installs proved it -- the conditioned strips drew
+# nothing at all, and not even the `<default>` branch came up. So the choice is
+# made here, and it works because the engine re-reads the ART OF A STRIP live
+# (only the XML needs a face re-pick): copying the chosen strip over the
+# `petals_000..599.png` names changes the dial within a frame or two with no tap
+# on the watch.
 #
-# EXACTLY ONE STATE IS SHOWN. Each run writes all three choices together, so a
-# rainy dial can never also be frosted: rain and snow turn both overlays off.
+# THE ICE IS A STRIP, AND THAT IS MEASURED. It started as one still
+# (`frost.png`), then as a 4-frame `<image-set>`; both stayed on the glass after
+# the weather moved on -- a freeze at -1 C plus the afternoon's cloud, two
+# weathers at once -- until the face was re-picked by hand, which is the whole
+# bug. The 600-frame strip under it, meanwhile, updated live every single time.
+# The engine answers a short set from its decode cache and only re-reads when it
+# is cycling 600 paths. So freezing is a strip state now: `ice.png`, the frozen
+# pane, hardlinked over the live names (gen.py ICE). Nothing draws a frost
+# overlay any more, and nothing needs a face re-pick.
+#
+# EXACTLY ONE STATE IS SHOWN. Each run writes the strip and the mist together, so
+# a rainy dial can never also be iced or misted.
 #
 # WHAT DECIDES IT
 #
@@ -47,7 +58,8 @@
 #
 #   snow/rain text           -> that strip, nothing over
 #   fog text                 -> NOTHING falls, fog haze over the glass
-#   nothing falling, temp<=0 -> the pane ices over (frost), whatever the sky is
+#   nothing falling, temp<=0 -> the pane ices over (the `ice` strip), whatever
+#                              the sky is
 #   cloudy / overcast text   -> clouds drift past
 #   sunny / clear text       -> blossom petals (wind gusts if it is blowing)
 #
@@ -57,8 +69,8 @@
 #   fog    45, 48 or visibility < 1 km -> NOTHING falls, fog haze over the glass
 #   rain   51-57, 61-67, 80-82, 95-99 WITH something falling (or murk) ->
 #                              rain strip, nothing over
-#   frost  temp <= 0          -> the whole pane iced over, on the empty `clear`
-#                              strip: nothing falls
+#   frost  temp <= 0          -> the whole pane iced over (the `ice` strip):
+#                              nothing falls
 #   mist   above 0, RH >= 95 % and a dew spread under 1 C -> fog haze
 #   wind   wind_speed >= 7 m/s -> gusts crossing the dial, one strip per band:
 #                              7-10.8 breeze, 10.8-17.2 strong, 17.2+ gale
@@ -75,12 +87,11 @@
 # switched off by a bad connection: no reading means no wind state, never a
 # guess.
 #
-# Frost and fog are overlays rather than strips, and frost overwrites cloud:
-# below zero the pane ices over whether or not the sky is overcast, because
-# clouds look exactly the same at +10 and -10 -- drifting cloud was no signal at
-# all that it was freezing. Neither overlay ever sits under precipitation. The
-# autumn leaf strip was removed on request -- two seasons of confetti was one
-# too many.
+# Ice overwrites cloud: below zero the pane ices over whether or not the sky is
+# overcast, because clouds look exactly the same at +10 and -10 -- drifting
+# cloud was no signal at all that it was freezing. It never sits under
+# precipitation, and the mist overlay never accompanies it. The autumn leaf
+# strip was removed on request -- two seasons of confetti was one too many.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -116,8 +127,13 @@ wind_level() {
 
 ART="/opt/usr/media/wc"
 STAMP="$ART/.season"
-FSTAMP="$ART/.frost"
 GSTAMP="$ART/.fog"
+# The frozen pane is a STRIP state now (`ice`, see gen.py ICE): the one file
+# ice.png is hardlinked over the 600 live petals_*.png names, which is the only
+# layer this engine re-reads. Nothing writes a frost overlay any more, so the
+# old `.frost` stamp is only read to migrate a dial that still has it set.
+ICE=ice
+ICE_PNG="ice.png"
 
 say() { printf '%s\n' "$*"; }
 
@@ -344,12 +360,19 @@ PY
 # does find the watch awake re-installs and restarts it. That is the only thing
 # this PC needs to do for the dial now, and it is a no-op when the loop is up.
 ensure_watch_runner() {
-  have="$(w "test -f $ART/wxswap.sh && test -f $ART/wxswapd.sh && echo y")"
-  if [ "$have" != y ]; then
-    "$SDB" -s "$DEV" push tools/wxswap.sh "$ART/wxswap.sh" >/dev/null 2>&1 || return 0
-    "$SDB" -s "$DEV" push tools/wxswapd.sh "$ART/wxswapd.sh" >/dev/null 2>&1 || return 0
-    w "chmod 755 $ART/wxswap.sh $ART/wxswapd.sh" >/dev/null
-  fi
+  # Compare CONTENT, not existence: the on-watch script is the one that decides
+  # the weather here, so a fixed wxswap.sh sitting on a watch that already has
+  # the old one would never be picked up -- which is exactly how a broken
+  # `frost.png` swap could survive a fix forever. Push on any difference.
+  for f in wxswap.sh wxswapd.sh; do
+    L="$(md5sum "tools/$f" 2>/dev/null | awk '{print $1}')"
+    R="$(w "md5sum $ART/$f 2>/dev/null" | awk '{print $1}')"
+    if [ -n "$L" ] && [ "$L" != "$R" ]; then
+      say "($(printf '%s' "$f") on the watch differs from the repo -- pushing)"
+      "$SDB" -s "$DEV" push "tools/$f" "$ART/$f" >/dev/null 2>&1 || return 0
+      w "chmod 755 $ART/$f" >/dev/null
+    fi
+  done
   w "nohup sh $ART/wxswapd.sh >/dev/null 2>&1 &" >/dev/null
 }
 ensure_watch_runner
@@ -359,16 +382,15 @@ ensure_watch_runner
 # on 6 Dec) the dial kept the old art forever, because "frost should be 1, frost
 # is 1" is a no-change. So compare the build's overlay with the watch's and push
 # on a difference, then let the swap below put it up if frost is the live state.
-FROST_ART="wordclock/theme/out/com.matrixzockt.wordclock/frost_on.png"
-if [ -f "$FROST_ART" ]; then
-  L="$(md5sum "$FROST_ART" | awk '{print $1}')"
-  R="$(w "md5sum $ART/frost_on.png 2>/dev/null" | awk '{print $1}')"
+# (`ice.png` is the whole frozen pane now -- a design change is one file, and the
+# dial re-reads it every frame because it is played as the strip.)
+ICE_ART="wordclock/theme/out/com.matrixzockt.wordclock/ice.png"
+if [ -f "$ICE_ART" ]; then
+  L="$(md5sum "$ICE_ART" | awk '{print $1}')"
+  R="$(w "md5sum $ART/$ICE_PNG 2>/dev/null" | awk '{print $1}')"
   if [ -n "$R" ] && [ "$L" != "$R" ]; then
-    say "(frost artwork differs from the build -- pushing)"
-    "$SDB" -s "$DEV" push "$FROST_ART" "$ART/frost_on.png" >/dev/null 2>&1
-    if [ "$(w "cat $FSTAMP 2>/dev/null")" = 1 ]; then
-      "$SDB" -s "$DEV" push "$FROST_ART" "$ART/frost.png" >/dev/null 2>&1
-    fi
+    say "(ice artwork differs from the build -- pushing)"
+    "$SDB" -s "$DEV" push "$ICE_ART" "$ART/$ICE_PNG" >/dev/null 2>&1
   fi
 fi
 
@@ -442,7 +464,7 @@ want() {
       case "${wtmp:-}" in
         ''|*[!0-9.-]*) ;;
         *) [ "$(awk -v t="$wtmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')" = 1 ] \
-             && { echo "clear 1 0"; return; } ;;
+             && { echo "$ICE 0 0"; return; } ;;
       esac
       case "$wcat" in
         clouds) echo "clouds 0 0"; return ;;
@@ -527,7 +549,7 @@ want() {
     # saturated air above freezing looks like.
     if [ -n "$tmp" ]; then
       cold="$(awk -v t="$tmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')"
-      [ "$cold" = 1 ] && { echo "clear 1 0"; return; }
+      [ "$cold" = 1 ] && { echo "$ICE 0 0"; return; }
     fi
     # SATURATED MILD AIR IS MIST. Above freezing, RH >= 95 % with a dew spread
     # under a degree is air you can see through -- on 3 Dec the cell read 21 km
@@ -571,8 +593,6 @@ want() {
 
 CURRENT="$(w "cat $STAMP 2>/dev/null" | head -1)"
 [ -n "$CURRENT" ] || CURRENT="petals"
-FROST_NOW="$(w "cat $FSTAMP 2>/dev/null" | head -1)"
-[ -n "$FROST_NOW" ] || FROST_NOW=0
 FOG_NOW="$(w "cat $GSTAMP 2>/dev/null" | head -1)"
 [ -n "$FOG_NOW" ] || FOG_NOW=0
 
@@ -581,42 +601,51 @@ FORCE_STATE=""
 case "$MODE" in
   --status|"") ;;
   --refresh) REFRESH=1 ;;   # re-copy the current art (after a rebuild)
-  blossom|snow|rain|clouds|clear|wind|wind_strong|wind_gale) FORCE="$MODE" ;;
-  # frost and fog are overlay states, not strips: previewing one means the clear
-  # strip (nothing falls) plus that overlay -- exactly the state the weather
-  # rules above pick on a freezing or a foggy day.
-  frost|fog) FORCE="clear"; FORCE_STATE="$MODE" ;;
-  *) say "usage: $0 [blossom|snow|rain|clouds|clear|wind|wind_strong|wind_gale|frost|fog|--status|--refresh]"; exit 2 ;;
+  blossom|snow|rain|clouds|clear|ice|wind|wind_strong|wind_gale) FORCE="$MODE" ;;
+  # `frost` is the old name for the ice strip -- kept so the command people have
+  # in their fingers still works. `fog` stays an overlay: it is a 300-frame set,
+  # which the engine does re-read.
+  frost) FORCE="$ICE" ;;
+  fog) FORCE="clear"; FORCE_STATE="$MODE" ;;
+  *) say "usage: $0 [blossom|snow|rain|clouds|clear|ice|wind|wind_strong|wind_gale|frost|fog|--status|--refresh]"; exit 2 ;;
 esac
 
 if [ -n "${REFRESH:-}" ]; then
   # --refresh means "put the art back the way the dial has it", not "apply the
   # weather": it runs right after an install, which resets the frame files to
   # blossom. Computing the weather here would silently switch the season.
-  case "$CURRENT" in petals) WISH=blossom ;; *) WISH="$CURRENT" ;; esac
-  FROST_WANT="$FROST_NOW"
+  # ... and CURRENT can be the word `mismatch` (set below when the pixels and
+  # the stamp disagree), which is not a strip anybody can copy: only a real
+  # strip name may become WISH here, or the refresh tries to copy a null file.
+  case "$CURRENT" in
+    petals) WISH=blossom ;;
+    blossom|snow|rain|clouds|clear|ice|wind|wind_strong|wind_gale) WISH="$CURRENT" ;;
+    *) WISH=blossom ;;
+  esac
   FOG_WANT="$FOG_NOW"
 fi
 
 RES="$(want)"
 [ -n "${REFRESH:-}" ] || WISH="$(printf '%s' "$RES" | awk '{print $1}')"
-[ -n "${REFRESH:-}" ] || FROST_WANT="$(printf '%s' "$RES" | awk '{print $2}')"
 [ -n "${REFRESH:-}" ] || FOG_WANT="$(printf '%s' "$RES" | awk '{print $3}')"
 [ -n "${WISH:-}" ] || WISH=blossom
-[ -n "${FROST_WANT:-}" ] || FROST_WANT=0
 [ -n "${FOG_WANT:-}" ] || FOG_WANT=0
 if [ -n "${FORCE:-}" ]; then
-  # A forced strip is still one state: forcing rain clears frost and fog, so a
-  # preview can never show two skies at once.
+  # A forced strip is still one state: forcing rain clears the fog, so a preview
+  # can never show two skies at once.
   WISH="$FORCE"
-  FROST_WANT=0
   FOG_WANT=0
   case "${FORCE_STATE:-}" in
-    frost) FROST_WANT=1 ;;
     fog) FOG_WANT=1 ;;
   esac
 fi
-NAME="$(printf '%s' "$WISH" | sed 's/blossom/petals/')"
+# Blossom is a strip with its own frames now (gen.py), so a dial in any state can
+# name it. An older dial that predates `blossom_*` still falls back to the live
+# `petals_*` name, which is what it used to be.
+NAME="$WISH"
+if [ "$NAME" = blossom ] && [ "$(w "test -f $ART/blossom_000.png && echo y")" != y ]; then
+  NAME=petals
+fi
 if [ "$MODE" = "--status" ]; then
   # Where the sky is being read, and how precisely. A city-level IP answer can
   # be a different weather cell from the street the watch is on, which is the
@@ -653,15 +682,16 @@ if [ -n "$LIVE" ] && [ -n "$WANT" ] && [ "$LIVE" != "$WANT" ]; then
   say "(live frames do not match $NAME -- re-copying)"
   CURRENT="mismatch"
 fi
-[ "$MODE" = "--status" ] || {
-  LIVE="$(w "md5sum $ART/frost.png 2>/dev/null" | awk '{print $1}')"
-  SRC="frost_off.png"; [ "$FROST_WANT" = 1 ] && SRC="frost_on.png"
-  WANT="$(w "md5sum $ART/$SRC 2>/dev/null" | awk '{print $1}')"
+# The ice has no frames of its own: it is ice.png linked over the live names, so
+# the frame to compare is the same petals_037 against ice.png.
+if [ "$NAME" = "$ICE" ] && [ "$MODE" != "--status" ]; then
+  LIVE="$(w "md5sum $ART/petals_037.png 2>/dev/null" | awk '{print $1}')"
+  WANT="$(w "md5sum $ART/$ICE_PNG 2>/dev/null" | awk '{print $1}')"
   if [ -n "$LIVE" ] && [ -n "$WANT" ] && [ "$LIVE" != "$WANT" ]; then
-    say "(live frost does not match its artwork -- re-copying)"
-    FROST_NOW="mismatch"
+    say "(live frames are not the ice -- re-linking)"
+    CURRENT="mismatch"
   fi
-}
+fi
 # The fog is a strip, so the frame to compare is fog_000, and the artwork it has
 # to match is the CHOSEN DESIGN's frame -- not `fog_on.png`, which is only what
 # the build shipped and would report a mismatch on every tick after a design
@@ -685,8 +715,6 @@ fi
 
 say "strip on dial : $CURRENT"
 say "strip should  : $NAME  ($WISH)"
-say "frost on dial : $FROST_NOW"
-say "frost should  : $FROST_WANT"
 say "fog on dial   : $FOG_NOW"
 say "fog should    : $FOG_WANT"
 
@@ -708,12 +736,34 @@ if [ "$NAME" = "petals" ]; then
     *"swapped:petals"*) changed=1 ;;
     *) say "REFUSED: the strip stamp did not take"; exit 1 ;;
   esac
+# THE ICE IS A STRIP OF ONE PICTURE: ice.png linked over every live frame name.
+# 600 links cost one inode instead of 132 MB of copies, and because the engine
+# cycles 600 paths it decodes from disk every frame -- which is the one way this
+# face has ever been seen to pick up new art without a face re-pick.
+elif [ "$NAME" = "$ICE" ]; then
+  OUT="$(wlong "cd $ART || exit 9
+total=\$(ls petals_[0-9][0-9][0-9].png 2>/dev/null | wc -l)
+[ \$total -gt 0 ] || total=600
+i=0
+while [ \$i -lt \$total ]; do
+  n=\$(printf '%03d' \$i)
+  rm -f petals_\$n.png
+  ln $ICE_PNG petals_\$n.png 2>/dev/null || cp -f $ICE_PNG petals_\$n.png || { echo link-failed:\$n; exit 7; }
+  i=\$((i + 1))
+done
+printf '%s\n' '$ICE' > $STAMP
+echo swapped:$ICE")"
+  say "$OUT"
+  case "$OUT" in
+    *"swapped:$ICE"*) changed=1 ;;
+    *) say "REFUSED: the ice did not swap"; exit 1 ;;
+  esac
 elif [ "$CURRENT" != "$NAME" ] || [ -n "${REFRESH:-}" ]; then
   # One copy per frame, done in a single shell so nothing crosses the link but
   # the command. The count is read FROM THE DEVICE, not assumed: it was pinned at
   # 300 when the strips were 300 frames, and after they grew to 600 every frame
   # past 299 kept the old art while the script reported success.
-  # The glob is three digits wide, not `*`: `wind_*` also matches wind_strong_*
+  # The glob is three digits wide, not a star: wind_* also matches wind_strong_*
   # and wind_gale_*, so the breeze strip counted 1800 frames and the copy loop
   # died on the missing wind_600.png, refusing the swap.
   OUT="$(wlong "cd $ART || exit 9
@@ -722,6 +772,11 @@ i=0
 while [ \$i -lt \$total ]; do
   n=\$(printf '%03d' \$i)
   [ -f ${NAME}_\$n.png ] || { echo missing:${NAME}_\$n.png; exit 8; }
+  # rm first: after the ice the live frames are HARDLINKS of ice.png, and a
+  # plain cp -f over one of them would rewrite the shared inode -- every frame
+  # becoming the same picture, which is exactly the two-weathers bug in a new
+  # costume. Removing the link first gives the copy its own file.
+  rm -f petals_\$n.png
   cp -f ${NAME}_\$n.png petals_\$n.png || { echo copy-failed:\$n; exit 7; }
   i=\$((i + 1))
 done
@@ -731,17 +786,6 @@ echo swapped:$NAME")"
   case "$OUT" in
     *"swapped:$NAME"*) changed=1 ;;
     *) say "REFUSED: the strip did not swap"; exit 1 ;;
-  esac
-fi
-
-if [ "$FROST_NOW" != "$FROST_WANT" ] || [ -n "${REFRESH:-}" ]; then
-  SRC="frost_off.png"
-  [ "$FROST_WANT" = 1 ] && SRC="frost_on.png"
-  OUT="$(w "cd $ART && cp -f $SRC frost.png && printf '%s\n' '$FROST_WANT' > $FSTAMP && echo frost:$FROST_WANT")"
-  say "$OUT"
-  case "$OUT" in
-    *"frost:$FROST_WANT"*) changed=1 ;;
-    *) say "REFUSED: the frost overlay did not swap"; exit 1 ;;
   esac
 fi
 
@@ -785,22 +829,33 @@ if [ "$changed" = 0 ]; then
 fi
 
 # ---------- and prove the pixels changed ----------
+# The ice has no frame files of its own -- the live names ARE ice.png -- so the
+# source to match against is that one file.
+if [ "$NAME" = "$ICE" ]; then
+  SRC037="$ICE_PNG"; LAST="$ICE_PNG"
+else
+  SRC037="${NAME}_037.png"
+  # and the LAST frame as well: a copy loop that stopped at the old 300 left
+  # every frame past it on the previous strip, with 037 still matching
+  LAST="$(w "ls $ART/${NAME}_[0-9][0-9][0-9].png 2>/dev/null | tail -1 | sed 's|.*/||'")"
+fi
 A="$(w "md5sum $ART/petals_037.png 2>/dev/null" | awk '{print $1}')"
-B="$(w "md5sum $ART/${NAME}_037.png 2>/dev/null" | awk '{print $1}')"
+B="$(w "md5sum $ART/$SRC037 2>/dev/null" | awk '{print $1}')"
 [ -n "$A" ] && [ -n "$B" ] && [ "$A" = "$B" ] || {
   say "REFUSED: frame 037 does not hold the $WISH strip"; exit 1; }
 say "frame 037 matches $NAME (dial updated)"
-# and the LAST frame as well: a copy loop that stopped at the old 300 left every
-# frame past it on the previous strip, with 037 still matching
-LAST="$(w "ls $ART/${NAME}_[0-9][0-9][0-9].png 2>/dev/null | tail -1 | sed 's|.*/||'")"
-LIVE_LAST="$(w "md5sum $ART/petals_${LAST#${NAME}_} 2>/dev/null" | awk '{print $1}')"
-SRC_LAST="$(w "md5sum $ART/$LAST 2>/dev/null" | awk '{print $1}')"
-[ -n "$LIVE_LAST" ] && [ "$LIVE_LAST" = "$SRC_LAST" ] \
-  && say "last frame ${LAST#${NAME}_} matches too" \
-  || { say "REFUSED: the tail of the strip is stale"; exit 1; }
+if [ "$NAME" = "$ICE" ]; then
+  # every frame is the same inode here; the check above already compared it
+  say "all ice frames are the one picture"
+else
+  LIVE_LAST="$(w "md5sum $ART/petals_${LAST#${NAME}_} 2>/dev/null" | awk '{print $1}')"
+  SRC_LAST="$(w "md5sum $ART/$LAST 2>/dev/null" | awk '{print $1}')"
+  [ -n "$LIVE_LAST" ] && [ "$LIVE_LAST" = "$SRC_LAST" ] \
+    && say "last frame ${LAST#${NAME}_} matches too" \
+    || { say "REFUSED: the tail of the strip is stale"; exit 1; }
+fi
 
-F="$(w "md5sum $ART/frost.png 2>/dev/null" | awk '{print $1}')"
-[ -n "$F" ] && say "frost overlay: $FROST_WANT"
+
 G="$(w "md5sum $ART/fog.png 2>/dev/null" | awk '{print $1}')"
 [ -n "$G" ] && say "fog overlay: $FOG_WANT"
 

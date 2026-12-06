@@ -4,20 +4,31 @@
 #   tools/wxswap-test.sh
 #
 # Runs the REAL on-watch script (tools/wxswap.sh) against a replica of the
-# watch's art directory: 600 strip frames, 300 fog frames, the frost overlay and
-# the three stamps. Every file it copies is a file the watch would copy, so this
-# covers the decision AND the swap, not just the rule table
-# (tools/season-rules-test.sh covers the rules on their own).
+# watch's art directory: 600 live frames, the strips, ice.png and the stamps.
+# Every file it copies is a file the watch would copy, so this covers the
+# decision AND the swap, not just the rule table (tools/season-rules-test.sh
+# covers the rules on their own).
 #
 # The two readings are staged copies of the watch's own Weather app database
 # with the current city edited:
 #
-#   +2 C "Cloudy"  -> clouds drifting, frost off        (the 6 Dec question:
+#   +2 C "Cloudy"  -> clouds drifting, no ice            (the 6 Dec question:
 #                                                         above zero and not
 #                                                         sunny is cloud)
-#   -1 C "Cloudy"  -> the empty clear strip, frost on
+#   -1 C "Cloudy"  -> the ice strip: the whole pane iced over, nothing falling
 #
 # and a third run repeats the last one to prove it is idempotent.
+#
+# THE ICE IS THE POINT OF THIS TEST. It is not an overlay any more: it is a
+# strip of one picture, hardlinked over the live petals_*.png names, because
+# only the 600-frame strip is ever re-read by the face engine. Two things here
+# exist for that bug specifically:
+#
+#   * the -1 C case checks every live frame is ice (a swap that only fixed the
+#     frames it copied would leave the rest on the previous weather), and
+#   * the +2 C case that follows checks they are clouds again AND that they are
+#     no longer the same inode as ice.png -- a `cp -f` over a hardlink rewrites
+#     the shared inode, which would leave 600 copies of one picture.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -27,6 +38,7 @@ DBREAL="${WATCH_WEATHER_JSON:-tmp/watch-weather.json}"
 
 [ -f "$DBREAL" ] || { echo "no weather database at $DBREAL (run tools/season.sh --status once)" >&2; exit 1; }
 [ -d "$FACE" ] || { echo "no built face at $FACE" >&2; exit 1; }
+[ -f "$FACE/ice.png" ] || { echo "no $FACE/ice.png (run: cd wordclock/theme && python3 gen.py)" >&2; exit 1; }
 
 pass=0
 fail=0
@@ -39,53 +51,68 @@ check() {   # <description> <expected> <actual>
 }
 md5() { md5sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
-# ---- the replica: the live state the watch was in before the test (frost) ----
+# ---- the replica: the live state the watch was in before the test (ice) ------
 rm -rf "$ART"
 cp -r "$FACE" "$ART"
 i=0
 while [ "$i" -lt 600 ]; do
-  n=$(printf '%03d' "$i"); cp "$ART/clear_$n.png" "$ART/petals_$n.png"; i=$((i + 1))
+  n=$(printf '%03d' "$i")
+  rm -f "$ART/petals_$n.png"
+  ln "$ART/ice.png" "$ART/petals_$n.png"
+  i=$((i + 1))
 done
 i=0
 while [ "$i" -lt 300 ]; do
   n=$(printf '%03d' "$i"); cp "$ART/fog_off.png" "$ART/fog_$n.png"; i=$((i + 1))
 done
-cp "$ART/frost_on.png" "$ART/frost.png"
-printf 'clear\n' > "$ART/.season"; echo 1 > "$ART/.frost"; echo 0 > "$ART/.fog"
+printf 'ice\n' > "$ART/.season"; echo 0 > "$ART/.fog"
 echo mixed > "$ART/.fogdesign"
 : > "$ART/.wxswap.log"
 
 # ---- the two staged skies, from the real database ---------------------------
+# The stage the database is in changes with the real weather, so the temperature
+# is REPLACED BY PATTERN, not by matching a literal -1 (a dial reading +5 made
+# the "cold" copy a copy of the warm one, and the test then proved nothing).
 python3 - "$DBREAL" "$ART" <<'PY'
-import sys
+import re, sys
 db, art = sys.argv[1], sys.argv[2]
 raw = open(db, encoding='utf-8', errors='replace').read()
-warm = raw.replace('"CITY_TODAY_TEMP": -1,', '"CITY_TODAY_TEMP": 2,', 1)
-open(art + '/sky-warm.json', 'w', encoding='utf-8').write(warm)
-open(art + '/sky-cold.json', 'w', encoding='utf-8').write(raw)
+m = re.search(r'"CITY_TODAY_TEMP": *(-?[0-9.]+)', raw)
+if not m:
+    raise SystemExit('no CITY_TODAY_TEMP in ' + db)
+def stage(temp):
+    return raw[:m.start(1)] + temp + raw[m.end(1):]
+open(art + '/sky-warm.json', 'w', encoding='utf-8').write(stage('2'))
+open(art + '/sky-cold.json', 'w', encoding='utf-8').write(stage('-1'))
 PY
 
-# ---- 1. the dial is young-iced, the sky turns to +2 C cloud -------------------
+# ---- 1. the dial is iced, the sky turns to +2 C cloud ------------------------
 DB="$ART/sky-warm.json" ART="$ART" sh tools/wxswap.sh >/dev/null
 check "strip stamp: +2 C Cloudy"      clouds "$(head -1 "$ART/.season")"
-check "frost stamp: +2 C Cloudy"      0      "$(head -1 "$ART/.frost")"
 check "fog stamp: +2 C Cloudy"        0      "$(head -1 "$ART/.fog")"
 check "first frame is the cloud strip" "$(md5 "$ART/clouds_000.png")" "$(md5 "$ART/petals_000.png")"
 check "frame 037 is the cloud strip"  "$(md5 "$ART/clouds_037.png")"  "$(md5 "$ART/petals_037.png")"
 check "last frame is the cloud strip" "$(md5 "$ART/clouds_599.png")"  "$(md5 "$ART/petals_599.png")"
-check "frost overlay cleared"         "$(md5 "$ART/frost_off.png")"   "$(md5 "$ART/frost.png")"
+# and the ice is gone from every frame, not just the ones that were compared
+ICE_LEFT=0
+for f in "$ART"/petals_*.png; do
+  [ "$(md5 "$f")" = "$(md5 "$ART/ice.png")" ] && ICE_LEFT=$((ICE_LEFT + 1))
+done
+check "frames still holding the ice"  0 "$ICE_LEFT"
 
-# ---- 2. the sky falls back below zero: ice returns, nothing falls ------------
+# ---- 2. the sky falls below zero: the whole pane ices over ------------------
 DB="$ART/sky-cold.json" ART="$ART" sh tools/wxswap.sh >/dev/null
-check "strip stamp: -1 C Cloudy"      clear "$(head -1 "$ART/.season")"
-check "frost stamp: -1 C Cloudy"      1     "$(head -1 "$ART/.frost")"
-check "first frame is the clear strip" "$(md5 "$ART/clear_000.png")" "$(md5 "$ART/petals_000.png")"
-check "last frame is the clear strip"  "$(md5 "$ART/clear_599.png")"  "$(md5 "$ART/petals_599.png")"
-check "frost overlay back on"          "$(md5 "$ART/frost_on.png")"   "$(md5 "$ART/frost.png")"
+check "strip stamp: -1 C Cloudy"      ice   "$(head -1 "$ART/.season")"
+check "first frame is the ice"        "$(md5 "$ART/ice.png")" "$(md5 "$ART/petals_000.png")"
+check "frame 037 is the ice"          "$(md5 "$ART/ice.png")" "$(md5 "$ART/petals_037.png")"
+check "last frame is the ice"         "$(md5 "$ART/ice.png")" "$(md5 "$ART/petals_599.png")"
+# one picture, 600 names: the link count must be high, and the frames must not
+# have become 600 separate 200 KB copies
+check "ice frames share one inode"    1 "$(ls -i "$ART/petals_000.png" "$ART/petals_599.png" | awk '{print $1}' | sort -u | wc -l)"
 
 # ---- 3. no change means no work, and it says so -----------------------------
 DB="$ART/sky-cold.json" ART="$ART" sh tools/wxswap.sh >/dev/null
-check "second run of the same sky" "sky -1 C \"Cloudy\" -> clear, already showing it" \
+check "second run of the same sky" 'sky -1 C "Cloudy" -> ice, already showing it' \
   "$(tail -1 "$ART/.wxswap.log" | cut -d' ' -f3-)"
 
 printf '%s of %s passed, %s failed\n' "$pass" "$((pass + fail))" "$fail"

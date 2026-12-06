@@ -32,6 +32,8 @@ awk '/^want\(\) \{/,/^}$/' tools/season.sh > "$FN"
 WIND_MS=7.0
 WIND_STRONG_MS=10.8
 WIND_GALE_MS=17.2
+ICE=ice                  # the frozen pane is a strip now (gen.py ICE); want()
+                         # names it, and season.sh sets this before calling it
 w() { :; }              # no line from the watch's own app cache
 wind_reading() { :; }   # calm: wind is its own rule, tested by its own band
 # The watch's Weather app is the first source: it is stubbed so the table can
@@ -59,19 +61,19 @@ try() {
   fi
 }
 
-# strip frost fog
-try "-1C overcast, dry, clear"        "-1.0 3 $now 30000 0.0 0 0"  "clear 1 0"
-try "-1C saturated air, cloudless"    "-1.0 0 $now 30000 0.0 0 1"  "clear 1 0"
+# strip frost fog (frost is the `ice` strip now, so its flag is always 0)
+try "-1C overcast, dry, clear"        "-1.0 3 $now 30000 0.0 0 0"  "ice 0 0"
+try "-1C saturated air, cloudless"    "-1.0 0 $now 30000 0.0 0 1"  "ice 0 0"
 try "-1C and fog (code 45)"           "-1.0 45 $now 300 0.0 1 1"   "clear 0 1"
 try "-1C and 600 m of visibility"     "-1.0 3 $now 600 0.0 0 1"    "clear 0 1"
 try "+7C saturated, 21 km vis"        "7.0 3 $now 21000 0.0 0 1"   "clear 0 1"
 try "+2C clear"                       "2.0 0 $now 30000 0.0 0 0"   "blossom 0 0"
 try "+2C, rain code but 0.0 mm"       "2.0 61 $now 26000 0.0 0 0"  "clouds 0 0"
-try "-2C, rain code but 0.0 mm"       "-2.0 61 $now 26000 0.0 0 0" "clear 1 0"
+try "-2C, rain code but 0.0 mm"       "-2.0 61 $now 26000 0.0 0 0" "ice 0 0"
 try "+5C real rain, 0.2 mm"           "5.0 61 $now 4000 0.2 0 0"   "rain 0 0"
 try "+5C drizzle code, 3 km murk"     "5.0 51 $now 3000 0.0 0 0"   "rain 0 0"
 try "+1C snow code 73"                "1.0 73 $now 5000 0.4 0 0"   "snow 0 0"
-try "5-field line from the watch app" "-1.0 3 $now 30000 0.0"      "clear 1 0"
+try "5-field line from the watch app" "-1.0 3 $now 30000 0.0"      "ice 0 0"
 # A reading that is days old is not a reading: the calendar decides, and
 # December is the only month in this suite's window that answers clouds.
 case "$(date +%-m)" in 12|1|2) cal=clouds ;; *) cal=blossom ;; esac
@@ -95,8 +97,8 @@ watch() {
   fi
 }
 # The 6 Dec case: the watch said -1 C and "Cloudy" while the model said fog.
-watch "watch app: -1C Cloudy (6 Dec)"      "-1 clouds" Cloudy   "clear 1 0"
-watch "watch app: -1C Sunny (still ice)"   "-1 clear"  Sunny    "clear 1 0"
+watch "watch app: -1C Cloudy (6 Dec)"      "-1 clouds" Cloudy   "ice 0 0"
+watch "watch app: -1C Sunny (still ice)"   "-1 clear"  Sunny    "ice 0 0"
 watch "watch app: -1C Fog (freezing fog)"  "-1 fog"    Fog      "clear 0 1"
 watch "watch app: -2C Snow"                "-2 snow"   Snow     "snow 0 0"
 watch "watch app: +5C Rain"                "5 rain"    Rain     "rain 0 0"

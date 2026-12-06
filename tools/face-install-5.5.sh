@@ -126,7 +126,11 @@ if [ "$CHECK" = 1 ]; then verify; exit $?; fi
 say "staging artwork -> $ART_DEV"
 tar -czf /tmp/wc.tgz -C "$ART_HOST" . || exit 1
 timeout 420 "$SDB" -s "$DEV" push /tmp/wc.tgz /opt/usr/media/wc.tgz >/dev/null || exit 1
-wl "mkdir -p $ART_DEV && rm -f $ART_DEV/petals_*.png $ART_DEV/snow_*.png $ART_DEV/leaf_*.png && cd $ART_DEV && tar xzf ../wc.tgz && rm -f ../wc.tgz" >/dev/null
+# `frost*.png` goes too: the frozen pane is a strip state now (`ice.png`,
+# linked over the live frames), and stale overlay art nothing reads is worse
+# than absent -- it is what a later "just copy frost.png, it changed before"
+# fix would grab.
+wl "mkdir -p $ART_DEV && rm -f $ART_DEV/petals_*.png $ART_DEV/snow_*.png $ART_DEV/leaf_*.png $ART_DEV/frost*.png && cd $ART_DEV && tar xzf ../wc.tgz && rm -f ../wc.tgz" >/dev/null
 
 # 2. Push the built payload into the writable data tree. Labels come from the directory's
 #    transmute rule (User::App::Shared), which the engine can read.
