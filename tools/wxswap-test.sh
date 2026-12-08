@@ -71,8 +71,11 @@ echo mixed > "$ART/.fogdesign"
 
 # ---- the two staged skies, from the real database ---------------------------
 # The stage the database is in changes with the real weather, so the temperature
-# is REPLACED BY PATTERN, not by matching a literal -1 (a dial reading +5 made
-# the "cold" copy a copy of the warm one, and the test then proved nothing).
+# AND the sky text are REPLACED BY PATTERN, not by matching a literal (a dial
+# reading +5 made the "cold" copy a copy of the warm one, and the test then
+# proved nothing). The text matters as much as the number: on a rainy day the
+# live entry says "Rain", and a cold copy of it is rain at -1 C, not the
+# cloudy-at-minus-one case this test is about.
 python3 - "$DBREAL" "$ART" <<'PY'
 import re, sys
 db, art = sys.argv[1], sys.argv[2]
@@ -80,8 +83,12 @@ raw = open(db, encoding='utf-8', errors='replace').read()
 m = re.search(r'"CITY_TODAY_TEMP": *(-?[0-9.]+)', raw)
 if not m:
     raise SystemExit('no CITY_TODAY_TEMP in ' + db)
+t = re.search(r'"CITY_TODAY_WEATHER_TEXT": *"[^"]*"', raw)
 def stage(temp):
-    return raw[:m.start(1)] + temp + raw[m.end(1):]
+    out = raw[:m.start(1)] + temp + raw[m.end(1):]
+    if t:
+        out = out[:t.start()] + '"CITY_TODAY_WEATHER_TEXT": "Cloudy"' + out[t.end():]
+    return out
 open(art + '/sky-warm.json', 'w', encoding='utf-8').write(stage('2'))
 open(art + '/sky-cold.json', 'w', encoding='utf-8').write(stage('-1'))
 PY

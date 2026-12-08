@@ -1,10 +1,12 @@
 #!/bin/sh
 # Decide the word clock's weather ON THE WATCH.
 #
-# This is tools/season.sh with the PC taken out of it. It runs from a systemd
-# timer on the watch itself (see the wxswap-timer in docs/WATCHFACE.md), so the
-# dial follows the weather whether or not this computer is on, awake, on the
-# same Wi-Fi, or able to get an sdb session -- which it often is not:
+# This is tools/season.sh with the PC taken out of it. It runs every five
+# minutes from wxswapd.sh, which the unit tools/wxswap-install.sh installs starts
+# at boot (hosted under an allowed unit name -- this firmware refuses any other,
+# see docs/WATCHFACE.md), so the dial follows the weather whether or not this
+# computer is on, awake, on the same Wi-Fi, or able to get an sdb session --
+# which it often is not:
 #
 #   * the watch suspends when its screen goes dark, and then sdb answers
 #     nothing (measured 6 Dec: ping alive, port open, handshake silent for 11

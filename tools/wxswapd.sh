@@ -1,32 +1,62 @@
 #!/bin/sh
 # Keep the word clock's weather correct, on the watch, without a PC.
 #
-#   sh wxswapd.sh            # loop forever, one swap every 15 minutes
-#   INTERVAL=60 sh wxswapd.sh   # for testing
+#   sh wxswapd.sh              # loop forever, one swap every 5 minutes
+#   INTERVAL=60 sh wxswapd.sh  # for testing
 #
-# Why a loop and not a systemd timer: this firmware's rootfs is dm-verity
-# read-only, `sdb root on` is refused, and there is no `su`, so no unit can be
-# written to /etc/systemd/system and none of the app install paths are open.
-# What IS available is a plain shell process in a writable directory, and the
-# watchdog timer on the watch keeps ticking while the display is off.
+# Started at boot by the unit tools/wxswap-install.sh installs, and by
+# tools/season.sh when the PC finds the watch awake and no unit is running. It is
+# deliberately idempotent: a second copy waits for the first instead of fighting
+# it for the dial.
 #
-# Started by tools/wxswap-install.sh (or tools/season.sh when it finds the watch
-# awake); it is deliberately idempotent, so starting it twice leaves one copy.
+# The unit is NOT called wxswap.service: this firmware runs only the unit names in
+# /etc/systemd/system.d/allowed-units, and a new name is enabled and then never
+# executed, silently. The installer picks an allowed name and records it in
+# .unit; see docs/AGENT-PLAYBOOK.md, "the allow-list nobody mentions".
+#
+# Five minutes, not fifteen: a pass is two md5sums and, only on a change, file
+# copies on local disk, so looking often costs nothing -- and a weather change
+# should not wait a quarter of an hour to reach the glass.
 ART="${ART:-/opt/usr/media/wc}"
-INTERVAL="${INTERVAL:-900}"
+INTERVAL="${INTERVAL:-300}"
 PID="$ART/.wxswapd.pid"
 LOG="$ART/.wxswapd.log"
 
-if [ -f "$PID" ]; then
-  old="$(cat "$PID" 2>/dev/null)"
-  case "${old:-}" in
-    ''|*[!0-9]*) ;;
-    *) kill -0 "$old" 2>/dev/null && exit 0 ;;   # already running
+# Is the loop in the PID file still us? A PID can be reused by an unrelated
+# process after a reboot, and then "somebody owns that number" would silently
+# keep the dial frozen for good.
+running_self() {
+  [ -f "$PID" ] || return 1
+  old="$(head -1 "$PID" 2>/dev/null)"
+  case "${old:-}" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$old" 2>/dev/null || return 1
+  # dd, not a shell redirect: a process that dies between the two checks has no
+  # /proc entry, and the shell's "cannot open" would not be silenced by the
+  # command's own 2>/dev/null.
+  case "$(dd if="/proc/$old/cmdline" bs=4096 count=1 2>/dev/null | tr '\000' ' ')" in
+    *wxswapd*) return 0 ;;
   esac
+  return 1
+}
+
+logline() {
+  printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"
+  # Restart=always makes a crash loop fast, and this file lives on a small
+  # partition: keep it short.
+  tail -n 200 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
+}
+
+if running_self; then
+  # Another loop already owns the dial. Wait rather than exit: this unit runs
+  # with Restart=always, and exiting here would restart it every RestartSec while
+  # the other loop keeps the dial.
+  logline "another wxswapd (pid $(head -1 "$PID")) is running; waiting"
+  while running_self; do sleep 60; done
 fi
 
 echo $$ > "$PID"
-printf '%s started, every %ss\n' "$(date '+%F %T')" "$INTERVAL" >> "$LOG"
+trap 'rm -f "$PID"' EXIT INT TERM
+logline "started, every ${INTERVAL}s"
 
 # One pass immediately: after a reboot the dial may be a day behind.
 while :; do

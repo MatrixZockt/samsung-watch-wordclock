@@ -1,20 +1,21 @@
 #!/bin/sh
-# Install the on-watch weather swapper and its timer.
+# Install (or repair) the on-watch weather loop.
 #
 #   tools/wxswap-install.sh
 #
-# What it does, and why it is a timer on the watch rather than anything on this
-# PC: the watch suspends when its screen goes dark, and a suspended watch answers
-# no sdb at all, so a PC-side push only lands in the short windows when someone
-# is looking at the wrist. The swap itself is a handful of local file copies, so
-# it belongs on the device, where it needs no network, no PC and no session.
+# The watch decides its own weather: wxswap.sh reads the watch's own Weather app
+# and rewrites the live strip frames, so nothing on this PC has to be awake for
+# the dial to follow the sky -- which matters, because a suspended watch answers
+# no sdb at all.
 #
-# / will not take new files (dm-verity, mounted ro), but /etc/systemd/system is
-# a symlink to /opt/etc/systemd/system on the writable /opt partition, so a unit
-# and its timer survive a reboot.
+# The loop runs from a systemd unit under an allowed-but-unused unit name, chosen
+# on the device and recorded in /opt/usr/media/wc/.unit. Any other name is
+# accepted by `enable`/`start` and then never executed by this firmware; that is
+# the whole bug this replaces. The device half is wxswap-install.device.sh; see
+# docs/AGENT-PLAYBOOK.md, "the allow-list nobody mentions".
 #
-# Idempotent: rerunning this replaces the script and the two units, reloads
-# systemd, and leaves the timer enabled and active.
+# Idempotent: rerunning replaces the scripts, restarts the unit, runs one swap and
+# prints the log, so "installed" and "working" are the same sentence.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -23,43 +24,24 @@ DEV="${WATCH_DEV:-$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; 
 [ -n "${DEV:-}" ] || { echo "no watch on sdb: wake it, tap Allow, then rerun" >&2; exit 1; }
 
 ART=/opt/usr/media/wc
-w() { timeout 60 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
+# The device installer waits ~3 s per allowed name it tries, and on a watch where
+# several are refused that is more than a minute of work.
+w() { timeout 240 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
 
-[ -f tools/wxswap.sh ] || { echo "tools/wxswap.sh is missing" >&2; exit 1; }
-"$SDB" -s "$DEV" push tools/wxswap.sh "$ART/wxswap.sh" >/dev/null 2>&1 \
-  || { echo "push of wxswap.sh failed" >&2; exit 1; }
-w "chmod 755 $ART/wxswap.sh"
+# The unit lives under /opt and systemd reads it as root, so the install needs
+# root: without it every write is refused and the install would "pass" doing
+# nothing.
+if [ "$(w 'id -u')" != 0 ]; then
+  "$SDB" -s "$DEV" root on >/dev/null 2>&1 || true
+  sleep 1
+fi
+[ "$(w 'id -u')" = 0 ] || { echo "no root shell on the watch (sdb root on was refused)" >&2; exit 1; }
 
-# The units. Type=oneshot, and the timer is monotonic (OnUnitInactiveSec) so a
-# missed run -- the watch was busy, or booted late -- does not pile up.
-w "cat > /etc/systemd/system/wxswap.service <<'EOF'
-[Unit]
-Description=Match the word clock strip to the watch's own Weather app
+w "mkdir -p $ART" >/dev/null
+for f in wxswap.sh wxswapd.sh wxswap-install.device.sh; do
+  "$SDB" -s "$DEV" push "tools/$f" "$ART/$f" >/dev/null 2>&1 \
+    || { echo "push of $f failed" >&2; exit 1; }
+  w "chmod 755 $ART/$f" >/dev/null
+done
 
-[Service]
-Type=oneshot
-ExecStart=/bin/sh $ART/wxswap.sh
-EOF"
-
-w "cat > /etc/systemd/system/wxswap.timer <<'EOF'
-[Unit]
-Description=Check the word clock's weather every 15 minutes, on the watch
-
-[Timer]
-OnBootSec=3min
-OnUnitInactiveSec=15min
-AccuracySec=30s
-Unit=wxswap.service
-
-[Install]
-WantedBy=timers.target
-EOF"
-
-w "systemctl daemon-reload"
-w "systemctl enable wxswap.timer" >/dev/null
-w "systemctl start wxswap.timer"
-
-echo "== timer state:"
-w "systemctl is-enabled wxswap.timer; systemctl is-active wxswap.timer; systemctl list-timers wxswap.timer --no-pager | head -3"
-echo "== one run now:"
-w "systemctl start wxswap.service; sleep 1; tail -2 $ART/.wxswap.log 2>/dev/null"
+w "sh $ART/wxswap-install.device.sh"

@@ -906,6 +906,15 @@ The sound guard uses `esim-server.service` because an SM-R800 is Bluetooth-only
 and can never need an eSIM daemon; pick another unused name rather than inventing
 one, and say so in the unit's `Description` so the next person is not mystified.
 
+The word clock's weather loop is the same trick (`tools/wxswap-install.device.sh`
+picks an allowed-but-unused name and records it in `/opt/usr/media/wc/.unit`). It
+was installed as `wxswap.service` + `wxswap.timer` first, and that pair never
+ran: `enable` and `start` both answered normally and the dial still sat on one
+strip for days. When a unit "starts" and nothing in its log moves, check
+`systemctl is-active` against the allow-list before debugging the script — and
+never trust `is-enabled` as evidence that anything executes.
+
+
 ### An alarm launch sends a burst of back keys
 
 When the system alarm server launches an app, the firmware delivers **several**

@@ -354,12 +354,14 @@ PY
 #
 # The watch decides and swaps for itself (wxswap.sh, wxswapd.sh) so the dial
 # follows the weather while this PC cannot reach it at all -- which is most of
-# the time, because a suspended watch answers nothing on 26101. Nothing on the
-# watch restarts that loop after a reboot (the rootfs is read-only and `sdb root
-# on` is refused, so there is no systemd unit to install), so every tick that
-# does find the watch awake re-installs and restarts it. That is the only thing
-# this PC needs to do for the dial now, and it is a no-op when the loop is up.
+# the time, because a suspended watch answers nothing on 26101. The loop is
+# started at boot by the systemd unit tools/wxswap-install.sh installs, under an
+# allowed-but-unused unit name (this firmware refuses any other name; see
+# docs/AGENT-PLAYBOOK.md). This function is the belt to that brace: it pushes a
+# changed script and starts a stray loop only when the unit is not up, which is
+# what an older watch, or a unit someone removed, needs. A no-op when healthy.
 ensure_watch_runner() {
+  pushed=0
   # Compare CONTENT, not existence: the on-watch script is the one that decides
   # the weather here, so a fixed wxswap.sh sitting on a watch that already has
   # the old one would never be picked up -- which is exactly how a broken
@@ -371,8 +373,19 @@ ensure_watch_runner() {
       say "($(printf '%s' "$f") on the watch differs from the repo -- pushing)"
       "$SDB" -s "$DEV" push "tools/$f" "$ART/$f" >/dev/null 2>&1 || return 0
       w "chmod 755 $ART/$f" >/dev/null
+      pushed=1
     fi
   done
+  # A running loop keeps the copy of wxswap.sh it reads each tick, so a changed
+  # wxswapd.sh only takes effect on a restart.
+  UNITNAME="$(w "cat $ART/.unit 2>/dev/null" | head -1)"
+  case "${UNITNAME:-}" in
+    ''|*[!a-zA-Z0-9._-]*) UNITNAME="" ;;
+  esac
+  if [ -n "$UNITNAME" ] && [ "$(w "systemctl is-active $UNITNAME 2>/dev/null")" = active ]; then
+    [ "$pushed" = 1 ] && w "systemctl restart $UNITNAME" >/dev/null 2>&1
+    return 0
+  fi
   w "nohup sh $ART/wxswapd.sh >/dev/null 2>&1 &" >/dev/null
 }
 ensure_watch_runner

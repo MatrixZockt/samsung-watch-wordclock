@@ -832,7 +832,41 @@ One step stays manual, and it is the watch's own: **a watch reboot drops sdb's
 trust**, and the next connection answers `device unauthorized. Please check the
 confirmation dialog on your device` until that dialog is accepted. Nothing on
 this PC can accept it. So after a reboot, wake the watch once and tap Allow;
-from then on the 15-minute timer keeps the dial on the weather on its own.
+from then on the loop keeps the dial on the weather on its own.
+
+### The on-watch loop is hosted under an allowed unit name — measured, 8 Dec
+
+The loop that decides the weather on the device (`wxswapd.sh`, five minutes) is
+started at boot by a systemd unit. Its name **cannot** be `wxswap.service`: this
+firmware's systemd loads only the names in
+`/etc/systemd/system.d/allowed-units` (read-only root, 302 names), and a unit
+with any other name is written, `enable`d and `start`ed without a single error
+— and then never executed. `systemctl is-active` says `inactive`, `journalctl -u`
+is empty, and the only thing that looks wrong is the dial, days later.
+
+That is exactly what happened: the installed `wxswap.timer` was refused by the
+allow-list, so every swap that ever reached the glass came from a plain shell
+loop the PC started through `tools/season.sh`. Those loops die at every reboot,
+and after a reboot sdb also wants a fresh **Allow** tap, so the PC could not
+restart one. The dial kept the strip it was last given — clouds on a rainy day —
+while the watch's own Weather app said Rain.
+
+So `tools/wxswap-install.sh` now runs `tools/wxswap-install.device.sh` on the
+watch, which picks an **allowed-but-unused** unit name (the firmware's own units
+are skipped, and so is `esim-server.service`, which hosts the sound guard),
+starts the loop, proves it is `active`, and remembers the name in
+`/opt/usr/media/wc/.unit`. The unit's `Description` says what it really is. To
+see it, and to read what the loop decided:
+
+```sh
+cat /opt/usr/media/wc/.unit                  # the hosted name
+systemctl is-active "$(cat /opt/usr/media/wc/.unit)"   # must say: active
+tail -5 /opt/usr/media/wc/.wxswap.log        # what the loop decided
+tail -5 /opt/usr/media/wc/.wxswapd.log       # and that it is still cycling
+```
+
+`is-active`, never `is-enabled`: `enable` happily creates the boot link for a
+name this firmware will not run, which is how the broken timer looked installed.
 
 `tools/watch-connect.sh` had the matching half of the fault: it aborted unless
 the PC was on the phone's hotspot (`HOTSPOT_GW`). The watch joins the home Wi-Fi
