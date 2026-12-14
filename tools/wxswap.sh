@@ -13,18 +13,46 @@
 #     hours while the dial sat on the previous day's fog);
 #   * after a reboot it wants its Allow tap before it will talk at all.
 #
-# Neither matters here. The sky is read from the watch's OWN Weather app -- the
-# forecast the user is looking at -- and the frames are swapped on local disk.
+# Neither matters here. The sky is read on the watch and the frames are swapped
+# on local disk.
 #
-# The rules, from that app's own words, and nothing else:
+# WHERE THE READING COMES FROM, AND WHY THE ORDER CHANGED
+#
+# It used to be Samsung's Weather app database, unconditionally. That app cannot
+# refresh on this firmware -- there is no phone companion to feed it -- so its
+# entry sat on "Rain" from 8 Dec for three days while the sky was partly cloudy,
+# and the dial poured because nothing read the entry's own date. A reading with
+# no freshness check is not a reading. So:
+#
+#   1. THE WATCH'S OWN WEATHER APP (org.matrix.wx), which fetches Open-Meteo
+#      over Wi-Fi: data/cache.txt, `<temp> <wmo code> <epoch> ... | <place>`.
+#      Written whenever the app is opened or resumed, so it is the live one.
+#      Fresh within 6 h, the same limit the app itself uses.
+#   2. SAMSUNG'S WEATHER APP, only while its own update stamp is under 3 h old.
+#      On this watch it is fed over Bluetooth, so it is live even when Wi-Fi has
+#      no route; a stale entry is not a reading.
+#   3. THE SKY ITSELF, when every stored reading is older: curl is on this
+#      firmware and the app ships the CA bundle the 2018 device store lacks.
+#      The shell has no route of its own (see WXPROXY), so this goes through
+#      Tizen's loopback proxy. Cached 15 min so a 5-minute loop does not
+#      hammer a free service.
+#
+# The rules, from the app's own words (and the same WMO codes for 1-2):
 #
 #   Snow / Sleet / Hail      -> snow strip, nothing over
 #   Rain / Shower / Thunder  -> rain strip, nothing over
 #   Fog / Mist / Haze        -> nothing falls, fog haze on the glass
-#   nothing falling, <= 0 C  -> the ice strip (the whole pane iced over), nothing
-#                               falling, whatever the sky is
+#   nothing falling, < 1 C   -> the ice strip (the whole pane iced over), nothing
+#                               falling, whatever the sky is. Below one degree
+#                               is the frost rule, by day or by night: the pane
+#                               freezes from the temperature, not from the hour.
 #   Cloudy / Overcast        -> clouds drifting past
 #   Sunny / Clear            -> blossom petals
+#
+# A rain CODE with nothing measured is an overcast, not rain: on 3 Dec the model
+# reported 61 at 6.1 C over 0.0 mm and 26.7 km of visibility, and the dial
+# poured. The direct fetch carries precipitation and visibility, so that case
+# falls through to cloud.
 #
 # THE ICE IS A STRIP OF ONE PICTURE. It used to be an overlay of its own, first
 # a still and then four frames, and neither was ever re-read: the dial kept last
@@ -33,7 +61,7 @@
 # `ice.png` is hardlinked over the live petals_*.png names.
 #
 # A reading the rules cannot place leaves the dial exactly as it is: this runs
-# unattended every 15 minutes, and guessing is worse than waiting one tick.
+# unattended every 5 minutes, and guessing is worse than waiting one tick.
 #
 #   sh wxswap.sh            # decide and apply
 #   sh wxswap.sh --dry-run  # say what it would do, touch nothing
@@ -48,27 +76,89 @@ DB="${DB:-/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt}"
 # dial) without waiting for the real sky or editing Samsung's data. Delete the
 # file and the next tick is back on the real forecast.
 [ -f "$ART/.weather-test" ] && DB="$ART/.weather-test"
+
+# The watch's own Weather app. It can live under apps/ or globalapps/, so find
+# the directory once and derive both files from it.
+WXDIR="${WXDIR:-}"
+if [ -z "$WXDIR" ]; then
+  for d in /opt/usr/apps/org.matrix.wx /opt/usr/globalapps/org.matrix.wx; do
+    [ -d "$d" ] && { WXDIR="$d"; break; }
+  done
+fi
+WXCACHE="${WXCACHE:-${WXDIR:-/nonexistent}/data/cache.txt}"
+# The app ships the CA bundle the 2018 device store lacks; when the app is not
+# installed, the copy pushed beside the art is used instead.
+WXCA="${WXCA:-${WXDIR:-/nonexistent}/res/ca-bundle.pem}"
+[ -f "$WXCA" ] || WXCA="$ART/ca-bundle.pem"
+
+# NET=0 keeps a test off the network.
+NET="${NET:-1}"
+
+# A raw connect from the shell (uid 5001, "User::Shell") never leaves the
+# watch: the kernel answers every non-loopback connect with ICMP
+# port-unreachable, so curl reports "Connection refused" for the router, the
+# PC and Open-Meteo alike. Tizen's own HTTP proxy listens on loopback and does
+# have a route, so the fetch goes through it. WXPROXY=off forces a direct
+# attempt, for a shell that has a route of its own.
+WXPROXY="${WXPROXY:-http://127.0.0.1:8080}"
+[ "$WXPROXY" = off ] && WXPROXY=
+
+# curl for the network readings: through the loopback proxy when there is one,
+# direct when there is not.
+fetch() {
+  if [ -n "$WXPROXY" ] &&
+     curl -s --max-time 12 --cacert "$WXCA" -x "$WXPROXY" "$@" 2>/dev/null; then
+    return 0
+  fi
+  curl -s --max-time 12 --cacert "$WXCA" "$@" 2>/dev/null
+}
+
 LOG="$ART/.wxswap.log"
 STAMP="$ART/.season"
 GSTAMP="$ART/.fog"
 DRY=0
 [ "${1:-}" = "--dry-run" ] && DRY=1
 
+# How old a reading may be before it is not a reading.
+SKY_MAX_AGE=10800     # Samsung's own update stamp: 3 h, as season.sh
+WX_MAX_AGE=21600      # the wx app's cache: 6 h, as the app itself
+NET_MAX_AGE=900       # the direct fetch: 15 min
+
 say() { printf '%s %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 
-# "<temp> <sky text>" for the city the app is showing. cityId:current is the
-# auto-detected entry; saved cities (Laax, Waldkirch ...) never win.
+# "<temp> <text>" for the city the app is showing, ONLY while its own update
+# stamp is recent. cityId:current is the auto-detected entry; saved cities
+# (Laax, Waldkirch ...) never win.
 read_sky() {
-  awk '
+  awk -v now="$(date +%s)" -v max="$SKY_MAX_AGE" '
     /"CITY_LOC"/ { if (found) exit; if ($0 ~ /cityId:current/) found = 1; next }
     found && /"CITY_TODAY_TEMP"/ {
-      t = $0; sub(/.*: */, "", t); sub(/,.*/, "", t); sub(/[ \t]*$/, "", t); temp = t
+      # the value may be bare (8) or quoted ("0.4"); the quotes must go, or
+      # awk compares text to text and "1.0" sorts below 1
+      t = $0; sub(/.*: */, "", t); gsub(/"/, "", t); sub(/,.*/, "", t); sub(/[ \t]*$/, "", t); temp = t
     }
     found && /"CITY_TODAY_WEATHER_TEXT"/ {
       s = $0; sub(/.*: *"/, "", s); sub(/".*/, "", s); sub(/[ \t]*$/, "", s); text = s
     }
-    END { if (temp != "") print temp, text }
+    found && /"CITY_TODAY_DATE"/ {
+      d = $0; sub(/.*: *"/, "", d); sub(/".*/, "", d); sub(/[ \t]*$/, "", d); date = d
+    }
+    END {
+      if (temp == "" || date == "") exit
+      # the app stores milliseconds
+      if (date + 0 > 100000000000) date = int(date / 1000)
+      if (now - date > max) exit
+      print temp, text
+    }
   ' "$DB" 2>/dev/null
+}
+
+# "<temp> <code> <epoch>" from the watch's own Weather app, while fresh.
+read_wx() {
+  [ -f "$WXCACHE" ] || return 1
+  head -1 "$WXCACHE" 2>/dev/null | awk -v now="$(date +%s)" -v max="$WX_MAX_AGE" '
+    { when = $3 + 0; if (when == 0 || now - when > max) exit; print $1, $2, when }
+  '
 }
 
 # The app's wording -> one of snow|rain|fog|clouds|clear, or nothing.
@@ -77,22 +167,145 @@ cat_of() {
     *[Ss]now*|*[Ss]leet*|*[Hh]ail*)                          echo snow ;;
     *[Rr]ain*|*[Ss]hower*|*[Dd]rizzle*|*[Tt]hunder*|*[Ss]torm*) echo rain ;;
     *[Ff]og*|*[Mm]ist*|*[Hh]aze*)                             echo fog ;;
-    *[Cc]loud*|*[Oo]vercast*)                                  echo clouds ;;
+    *[Cc]loud*|*[Oo]vercast*|*[Ff]air*)                        echo clouds ;;
     *[Ss]un*|*[Cc]lear*)                                       echo clear ;;
     *)                                                          echo "" ;;
   esac
 }
 
-sky="$(read_sky)"
-if [ -z "$sky" ]; then
-  [ "$DRY" = 1 ] && echo "no reading in the Weather app; dial untouched"
-  [ "$DRY" = 0 ] && say "no reading in the Weather app; dial untouched"
+# The same categories from a WMO code.
+cat_of_code() {
+  case "$1" in
+    0|1) echo clear ;;
+    2|3) echo clouds ;;
+    45|48) echo fog ;;
+    51|52|53|54|55|56|57|61|62|63|64|65|66|67|80|81|82|95|96|99) echo rain ;;
+    71|72|73|74|75|76|77|85|86) echo snow ;;
+    *) echo "" ;;
+  esac
+}
+
+# One number out of Open-Meteo's compact JSON.
+num_after() {
+  printf '%s' "$1" | sed -n 's/.*"'"$2"'":\(-\{0,1\}[0-9][0-9.]*\).*/\1/p' | head -1
+}
+
+# "<lat> <lon>" for the forecast: the app's own fix first, then the town
+# Samsung resolved (still the right town even when its forecast is days old),
+# geocoded once and kept for a day.
+place_latlon() {
+  f="$ART/.wxplace"
+  now="$(date +%s)"
+  if [ -f "$f" ]; then
+    a="$(awk '{print $3}' "$f")"
+    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((now - a)) -lt 86400 ] && { awk '{print $1, $2}' "$f"; return 0; } ;; esac
+  fi
+  p="${WXCACHE%/*}/place.txt"
+  if [ -f "$p" ]; then
+    lat="$(awk 'NR==1 {print $1}' "$p")"
+    lon="$(awk 'NR==1 {print $2}' "$p")"
+    case "${lat:-}" in ''|*[!0-9.-]*) lat="" ;; esac
+    case "${lon:-}" in ''|*[!0-9.-]*) lon="" ;; esac
+    if [ -n "$lat" ] && [ -n "$lon" ]; then
+      printf '%s %s %s\n' "$lat" "$lon" "$now" > "$f"
+      printf '%s %s\n' "$lat" "$lon"
+      return 0
+    fi
+  fi
+  city="$(awk '
+    /"CITY_LOC"/ { if (found) exit; if ($0 ~ /cityId:current/) found = 1; next }
+    found && /"CITY_NAME"/ { s = $0; sub(/.*: *"/, "", s); sub(/".*/, "", s); print s; exit }
+  ' "$DB" 2>/dev/null)"
+  [ -n "$city" ] || return 1
+  q="$(printf '%s' "$city" | sed 's/ /%20/g')"
+  g="$(fetch "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=en&format=json")"
+  lat="$(num_after "$g" latitude)"
+  lon="$(num_after "$g" longitude)"
+  [ -n "$lat" ] && [ -n "$lon" ] || return 1
+  printf '%s %s %s\n' "$lat" "$lon" "$now" > "$f"
+  printf '%s %s\n' "$lat" "$lon"
+}
+
+# "<temp> <code> <epoch> <visibility> <precipitation>" from Open-Meteo itself.
+read_net() {
+  [ "$NET" = 1 ] || return 1
+  f="$ART/.wxnet"
+  now="$(date +%s)"
+  if [ -f "$f" ]; then
+    a="$(awk '{print $3}' "$f")"
+    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((now - a)) -lt "$NET_MAX_AGE" ] && { cat "$f"; return 0; } ;; esac
+  fi
+  [ -f "$WXCA" ] || return 1
+  ll="$(place_latlon)" || return 1
+  lat="${ll%% *}"
+  lon="${ll#* }"
+  j="$(fetch "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,visibility,precipitation")"
+  t="$(num_after "$j" temperature_2m)"
+  c="$(num_after "$j" weather_code)"
+  v="$(num_after "$j" visibility)"
+  p="$(num_after "$j" precipitation)"
+  [ -n "$t" ] && [ -n "$c" ] || return 1
+  printf '%s %s %s %s %s\n' "$t" "$c" "$now" "${v:-0}" "${p:-0}" > "$f"
+  cat "$f"
+}
+
+temp=""; text=""; cat=""; code=""; precip=""; vis=""; src=""
+
+# 1. the app the user is actually reading
+wx="$(read_wx)"
+if [ -n "$wx" ]; then
+  temp="$(printf '%s' "$wx" | awk '{print $1}')"
+  code="$(printf '%s' "$wx" | awk '{print $2}')"
+  cat="$(cat_of_code "$code")"
+  text="code $code"
+  src="the wx app"
+fi
+
+# 2. Samsung's app, only while its own stamp is recent. On this watch it is
+# fed over Bluetooth, so it is live even when Wi-Fi has no route.
+if [ -z "$cat" ]; then
+  sky="$(read_sky)"
+  if [ -n "$sky" ]; then
+    temp="${sky%% *}"
+    text="${sky#* }"
+    cat="$(cat_of "$text")"
+    src="the Samsung app"
+  fi
+fi
+
+# 3. the sky itself, when every stored reading has gone stale
+if [ -z "$cat" ]; then
+  net="$(read_net)"
+  if [ -n "$net" ]; then
+    temp="$(printf '%s' "$net" | awk '{print $1}')"
+    code="$(printf '%s' "$net" | awk '{print $2}')"
+    vis="$(printf '%s' "$net" | awk '{print $4}')"
+    precip="$(printf '%s' "$net" | awk '{print $5}')"
+    cat="$(cat_of_code "$code")"
+    text="code $code"
+    src="Open-Meteo"
+  fi
+fi
+
+# A rain code with nothing measured is an overcast, not rain.
+if [ "$cat" = rain ] && [ -n "$precip" ]; then
+  case "$precip" in
+    ''|*[!0-9.]*) ;;
+    *) [ "$(awk -v p="$precip" -v v="${vis:-0}" 'BEGIN { print (p > 0 || v < 8000) ? 1 : 0 }')" = 1 ] \
+         || cat=clouds ;;
+  esac
+fi
+
+if [ -z "$cat" ]; then
+  [ "$DRY" = 1 ] && echo "no fresh reading (wx cache stale, no network, Samsung entry stale); dial untouched"
+  [ "$DRY" = 0 ] && say "no fresh reading; dial untouched"
   exit 0
 fi
-temp="${sky%% *}"
-text="${sky#* }"
-cat="$(cat_of "$text")"
-cold="$(awk -v t="$temp" 'BEGIN { print (t <= 0) ? 1 : 0 }' 2>/dev/null)"
+
+# Frost below one degree, not below zero: at 0.4 C the glass is already frozen,
+# and two readings either side of zero looked like the hour choosing the strip.
+# `t < 1` and not `t <= 1`: +1 C is not freezing.
+cold="$(awk -v t="$temp" 'BEGIN { print ((t + 0) < 1) ? 1 : 0 }' 2>/dev/null)"
 
 case "$cat" in
   snow) WISH=snow;    FOG=0 ;;
@@ -130,7 +343,7 @@ now_fog="$(head -1 "$GSTAMP" 2>/dev/null)"
 [ -n "$now_fog" ] || now_fog=0
 
 if [ "$DRY" = 1 ]; then
-  echo "sky     : $temp C \"$text\" -> $WISH (fog $FOG)"
+  echo "sky     : $temp C \"$text\" -> $WISH (fog $FOG) from $src"
   echo "on dial : $now_strip (fog $now_fog)"
   exit 0
 fi
@@ -196,9 +409,9 @@ if [ "$now_fog" != "$FOG" ]; then
 fi
 
 if [ "$changed" = 1 ]; then
-  say "sky $temp C \"$text\" -> $WISH (fog $FOG)"
+  say "sky $temp C \"$text\" -> $WISH (fog $FOG) from $src"
 else
-  say "sky $temp C \"$text\" -> $WISH, already showing it"
+  say "sky $temp C \"$text\" -> $WISH, already showing it (from $src)"
 fi
 
 # Keep the log small: this runs 96 times a day.

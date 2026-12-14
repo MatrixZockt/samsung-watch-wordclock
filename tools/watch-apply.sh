@@ -29,3 +29,10 @@ IP="${IP%:26101}"
 # Every call is bounded: mid-reboot these can otherwise hang for minutes.
 timeout 20 sdb push tools/face-install.device.sh "$DEV" >/dev/null || exit 1
 timeout 120 sdb shell "chsmack -a User::Shell $DEV 2>/dev/null; sh $DEV"
+
+# A reboot takes the face AND the weather loop. The face is what this script is
+# for, so it also starts the loop if it is not running -- otherwise the dial comes
+# back with a strip from whenever the watch was last on. Nothing on this firmware
+# runs as `owner` at boot (no root; docs/AGENT-PLAYBOOK.md 6.9), so this is the
+# manual half and tools/wxswap-timer.sh install is the automatic one.
+timeout 90 sh tools/wxswap-keepalive.sh || true

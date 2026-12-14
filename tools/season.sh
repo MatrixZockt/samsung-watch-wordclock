@@ -333,7 +333,11 @@ elif any(k in l for k in ('rain', 'shower', 'drizzle', 'thunder', 'storm')):
     cat = 'rain'
 elif any(k in l for k in ('fog', 'mist', 'haze')):
     cat = 'fog'
-elif any(k in l for k in ('cloud', 'overcast')):
+elif any(k in l for k in ('cloud', 'overcast', 'fair')):
+    # "Fair" belongs with cloud, not with clear: Samsung uses "Clear" for a
+    # clear sky, and this watch's own entry has said Fair (icon 33) for a sky
+    # with broken cloud in it. wxswap.sh's cat_of() makes the same call, and the
+    # two must agree or the dial flips when the PC takes over from the watch.
     cat = 'clouds'
 elif any(k in l for k in ('sun', 'clear')):
     cat = 'clear'
@@ -354,12 +358,14 @@ PY
 #
 # The watch decides and swaps for itself (wxswap.sh, wxswapd.sh) so the dial
 # follows the weather while this PC cannot reach it at all -- which is most of
-# the time, because a suspended watch answers nothing on 26101. The loop is
-# started at boot by the systemd unit tools/wxswap-install.sh installs, under an
-# allowed-but-unused unit name (this firmware refuses any other name; see
-# docs/AGENT-PLAYBOOK.md). This function is the belt to that brace: it pushes a
-# changed script and starts a stray loop only when the unit is not up, which is
-# what an older watch, or a unit someone removed, needs. A no-op when healthy.
+# the time, because a suspended watch answers nothing on 26101. On the Tizen 5.5
+# watch the systemd unit tools/wxswap-install.sh installs starts it at boot; on
+# the SM-R800 (Tizen 4.0) nothing runs at boot and there is no root, so
+# tools/wxswap-keepalive.sh on a 20 s user timer (tools/wxswap-timer.sh install)
+# is what brings it back after a reboot. This function is the belt to that brace:
+# it pushes a changed script and starts a stray loop only when no unit is active,
+# which is what either watch needs after a reboot or a removed unit. A no-op
+# when healthy.
 ensure_watch_runner() {
   pushed=0
   # Compare CONTENT, not existence: the on-watch script is the one that decides
@@ -386,7 +392,11 @@ ensure_watch_runner() {
     [ "$pushed" = 1 ] && w "systemctl restart $UNITNAME" >/dev/null 2>&1
     return 0
   fi
-  w "nohup sh $ART/wxswapd.sh >/dev/null 2>&1 &" >/dev/null
+  # setsid plus the trailing sleep, not a bare `nohup ... &`: measured on the
+  # watch, a child backgrounded this way is killed when the sdb session ends, so
+  # the "restarted" loop was gone by the next tick. Keeping the session alive a
+  # moment lets the detached child reparent before the shell goes away.
+  w "setsid sh $ART/wxswapd.sh >/dev/null 2>&1 </dev/null & sleep 2" >/dev/null
 }
 ensure_watch_runner
 
@@ -472,11 +482,13 @@ want() {
         rain) echo "rain 0 0"; return ;;
         fog)  echo "clear 0 1"; return ;;
       esac
-      # Nothing is falling: below zero the pane ices over, whatever the app
-      # calls the sky -- an overcast at -1 is ice, not drifting cloud.
+      # Nothing is falling: below ONE degree the pane ices over, whatever the
+      # app calls the sky -- an overcast at 0.4 C is ice, not drifting cloud.
+      # Below one and not below zero: a threshold at zero made the strip look
+      # like it followed the hour (cold at night, mild by day), not the number.
       case "${wtmp:-}" in
         ''|*[!0-9.-]*) ;;
-        *) [ "$(awk -v t="$wtmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')" = 1 ] \
+        *) [ "$(awk -v t="$wtmp" 'BEGIN { print (t < 1) ? 1 : 0 }')" = 1 ] \
              && { echo "$ICE 0 0"; return; } ;;
       esac
       case "$wcat" in
@@ -491,23 +503,32 @@ want() {
   fi
   # 2. Open-Meteo, when the watch's own app has no usable entry.
   line="$(w "cat /opt/usr/apps/org.matrix.wx/data/cache.txt 2>/dev/null" | head -1)"
+  from_wx=0
   if [ -z "$line" ]; then
     line="$(pc_reading)"
   else
+    from_wx=1
     echo "(source: the watch's wx cache)" >&2
   fi
   if [ -n "$line" ]; then
     tmp="$(printf '%s' "$line" | awk '{print $1}')"
     code="$(printf '%s' "$line" | awk '{print $2}')"
     when="$(printf '%s' "$line" | awk '{print $3}')"
-    vis="$(printf '%s' "$line" | awk '{print $4}')"
-    precip="$(printf '%s' "$line" | awk '{print $5}')"
-    # 6th field: fog as a MEASUREMENT -- the model calls it fog (45/48) or you
-    # cannot see a kilometre. 7th: saturated air (RH >= 95 % with a dew spread
-    # under a degree). Empty for a line the watch wrote itself, which carries
-    # only the five fields above.
-    fogflag="$(printf '%s' "$line" | awk '{print $6}')"
-    soggy="$(printf '%s' "$line" | awk '{print $7}')"
+    # The wx cache is `<temp> <code> <epoch> <hour0> <hour1> <hour2> ...`: its
+    # 4th field is an HOUR, not visibility. Reading it as one made every cache
+    # line "vis 21 m" and misted the dial over. Only the first three fields
+    # mean the same thing in both formats.
+    if [ "$from_wx" = 1 ]; then
+      vis=""; precip=""; fogflag=""; soggy=""
+    else
+      vis="$(printf '%s' "$line" | awk '{print $4}')"
+      precip="$(printf '%s' "$line" | awk '{print $5}')"
+      # 6th field: fog as a MEASUREMENT -- the model calls it fog (45/48) or you
+      # cannot see a kilometre. 7th: saturated air (RH >= 95 % with a dew spread
+      # under a degree).
+      fogflag="$(printf '%s' "$line" | awk '{print $6}')"
+      soggy="$(printf '%s' "$line" | awk '{print $7}')"
+    fi
   fi
   now="$(date +%s)"
   fresh=0
@@ -549,19 +570,23 @@ want() {
              && { echo "rain 0 0"; return; } ;;
       esac
     fi
-    # BELOW ZERO THE PANE ICES OVER, and this outranks every dry state. Frost
-    # overwrites cloud -- an overcast at -4 is still a frosted pane, and frost
-    # is the only state that says "below zero" at all (drifting clouds look
-    # identical at +10). It goes on the empty `clear` strip, because ice with
-    # cloud passing behind it reads as two weathers at once.
+    # BELOW ONE DEGREE THE PANE ICES OVER, and this outranks every dry state.
+    # Frost overwrites cloud -- an overcast at -4 is still a frosted pane, and
+    # frost is the only state that says "below freezing" at all (drifting clouds
+    # look identical at +10). It goes on the empty `clear` strip, because ice
+    # with cloud passing behind it reads as two weathers at once.
     #
     # It sits ABOVE the saturated-air rule on purpose. That rule is a guess
     # about mist from two numbers, and on 6 Dec it guessed wrong: -1 C, 96 % RH
     # and a 0.5 C dew spread with a clear sky misted the dial over on a cold,
     # dry, cloudless morning. Frost is what -1 C looks like; mist is what
     # saturated air above freezing looks like.
+    #
+    # Below 1 C, not below 0: at 0.4 C the glass is frozen, and a threshold at
+    # zero made the strip look like it followed the hour (cold at night, mild by
+    # day) rather than the temperature.
     if [ -n "$tmp" ]; then
-      cold="$(awk -v t="$tmp" 'BEGIN { print (t <= 0) ? 1 : 0 }')"
+      cold="$(awk -v t="$tmp" 'BEGIN { print (t < 1) ? 1 : 0 }')"
       [ "$cold" = 1 ] && { echo "$ICE 0 0"; return; }
     fi
     # SATURATED MILD AIR IS MIST. Above freezing, RH >= 95 % with a dew spread

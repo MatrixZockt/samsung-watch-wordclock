@@ -576,9 +576,15 @@ hold an image-set. (Stock faces never nest the two either, which is presumably
 why.) So the XML keeps a single unconditional `<image-set>` over the
 `petals_*.png` names, and the season is chosen outside the face.
 
-**`tools/season.sh` does the choosing.** Artwork is re-read live (only the XML
-needs a re-pick, §8.6), so copying `snow_*` over `petals_*` on the watch changes
-the dial within a frame — verified on the device: swap, no tap, snow falling.
+**The choice is made outside the face: on the watch by `tools/wxswap.sh`, and
+from this PC by its twin `tools/season.sh`.** The on-watch copy is the one that
+normally decides — it reads the sky itself and swaps the frames on local disk
+every five minutes — and the PC script runs the same rules from outside when it
+can reach the watch, with the extras a shell cannot do on the glass (geocoding,
+humidity against dew point, the wind bands). Artwork is re-read live (only the
+XML needs a re-pick, §8.6), so copying `snow_*` over `petals_*` on the watch
+changes the dial within a frame — verified on the device: swap, no tap, snow
+falling.
 
 Two bugs came out of growing the strips from 300 to 600 frames, both of which
 reported success while doing the wrong thing: the copy loop still stopped at a
@@ -589,14 +595,41 @@ well as frame 037); and the per-command timeout of 60 s was no longer enough for
 happily switched the season instead of re-copying what the dial was showing — it
 now takes the strip and both overlays from the current stamps.
 
-The sources, in order of how close they are to the watch:
+**On the watch (`tools/wxswap.sh`, every five minutes) the order is the reverse
+of this PC's**, and that reversal is the fix for a dial that poured for three
+days. Samsung's app cannot refresh on this firmware — there is no phone
+companion to feed it — so its entry sat on "Rain" from 8 Dec while the sky was
+partly cloudy. A reading with no freshness check is not a reading, so Samsung's
+entry is trusted only while its own update stamp is under 3 h old:
+
+1. **the watch's own wx app** (`org.matrix.wx`), which fetches Open-Meteo over
+   Wi-Fi: `data/cache.txt`, `<temp> <wmo code> <epoch> …`, written whenever the
+   app is opened or resumed and fresh within the app's own 6 h. **Not installed
+   on this watch today**, so on this unit the branch below is what decides;
+2. **Samsung's Weather app**, under its 3 h stamp. It is fed over Bluetooth, so
+   it stays live even when Wi-Fi has no route, which is why it is still read;
+3. **Open-Meteo, fetched from the watch itself.** The shell has no route of its
+   own — the kernel answers every non-loopback connect with ICMP
+   port-unreachable — so the request goes through Tizen's loopback HTTP proxy
+   (`127.0.0.1:8080`) with the app's CA bundle, cached 15 min so a five-minute
+   loop does not hammer a free service. This fetch asks for temperature, code,
+   visibility and precipitation; it does **not** ask for humidity or dew point,
+   so saturated-air mist is a PC-only rule and the watch's fog is code 45/48 or
+   under 1 km of visibility;
+4. **nothing usable: the dial is left exactly as it is.** An unattended loop that
+   guesses every five minutes is worse than one that waits a tick.
+
+**From this PC (`tools/season.sh`, the twin) the order is by closeness to the
+wrist**, because the PC can afford to compare all of them and to do the work the
+watch's shell cannot:
 
 1. **the watch's own Weather app** — the forecast the user is actually reading
    on the wrist, at the place the watch resolved from the phone's GPS. Its
    database (`/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt`)
    holds one `WEATHER_INFO` object per city, and the one whose `CITY_LOC` is
    `cityId:current` carries `CITY_TODAY_TEMP`, `CITY_TODAY_WEATHER_TEXT`
-   (`Cloudy`, `Sunny`, `Fog` …), `CITY_TODAY_ICON_NUM`, humidity and wind.
+   (`Fair`, `Mostly Cloudy`, `Clear`, `Snow Shower` …), `CITY_TODAY_ICON_NUM`,
+   humidity and wind.
    That is what the dial follows now, because it is what you can check against
    the window: on 6 Dec the app said **−1 °C, "Cloudy"** for Espelkamp while
    Open-Meteo's grid insisted on fog and 200 m of visibility. −1 °C and
@@ -611,16 +644,39 @@ The sources, in order of how close they are to the watch:
 4. the calendar alone when neither answers — Dec–Feb clouds, else blossom — with
    no claim at all about the sky.
 
-The rules, in order, on WMO codes:
+The app's own words come first in both scripts, and both map them the same way:
+
+| the app says                                             | dial                                        |
+| -------------------------------------------------------- | ------------------------------------------- |
+| `Snow`, `Snow Shower`, `Sleet`, `Hail`                   | snow strip, nothing over                    |
+| `Rain`, `Shower`, `Drizzle`, `Thunder`, `Storm`          | rain strip, nothing over                    |
+| `Fog`, `Mist`, `Haze`                                    | nothing falls, fog overlay on               |
+| nothing falling and ≤ 0 °C                               | the `ice` strip, whatever the words say     |
+| `Cloudy`, `Overcast`, **`Fair`**, `Mostly Cloudy`, `Partly Cloudy` | clouds drift past                 |
+| `Sunny`, `Clear`                                         | blossom petals                              |
+| anything else                                            | the app's icon number, and only for the three that have needed it: 20 fog, 26 clouds, 32 clear |
+
+**`Fair` sits in the cloud row, not the clear one.** Samsung uses `Clear` for a
+clear sky and `Fair` for the in-between one; this watch's current entry is
+`Fair` with icon 33. Reading it as clear would put petals on a cloudy
+afternoon. The two scripts used to disagree on the word — the PC twin had no
+`Fair` keyword and fell
+through to the icon — which reads as the dial flipping whenever the PC takes over
+from the watch; both name it explicitly now. `Mostly Cloudy`, `Partly Cloudy`,
+`Snow Shower` and `Clear` are in the table because they are what this watch's
+database has actually held, so every real entry matches a word and the icon
+fallback is a safety net rather than the path.
+
+The rules for the two code sources, in order, on WMO codes:
 
 | code                                        | dial                                   |
 | ------------------------------------------- | -------------------------------------- |
 | 71–77, 85, 86 (snow)                        | snow strip, nothing over               |
 | 45, 48 **or visibility < 1 km** (fog — outranks the temperature: freezing fog is still fog) | **nothing falls**, fog overlay on |
 | 51–57, 61–67, 80–82, 95–99 (drizzle/rain/showers/thunder) **with something falling** | rain strip, nothing over |
-| temperature ≤ 0, nothing falling (frost **overwrites** cloud, and beats the mist guess below) | empty `clear` strip with **frost overlay on** — the pane ices over, nothing falls |
-| above 0 °C with RH ≥ 95 % and a dew spread ≤ 1 °C (saturated mild air = mist) | **nothing falls**, fog overlay on |
-| wind_speed ≥ 7 m/s (outranks the rows below, not snow or rain) | wind strip, by band (below) |
+| temperature **below 1 °C**, nothing falling (ice **overwrites** cloud, and beats the mist guess below) | the `ice` strip — the pane ices over, nothing falls |
+| 1 °C or above with RH ≥ 95 % and a dew spread ≤ 1 °C (saturated mild air = mist) | **nothing falls**, fog overlay on |
+| wind_speed ≥ 7 m/s (outranks the rows below, not snow or rain) | wind strip, by band (below). A PC decision: the watch's fetch does not ask for wind, so the on-watch loop never chooses a gust band |
 | 2, 3, or a rain code that measured **0.0 mm** (overcast, broken cloud) | **clouds drift past**, nothing falls |
 | 0, 1 (clear sky)                            | blossom                                |
 
@@ -637,7 +693,7 @@ down — −1 °C with clear air, the 3 Dec fog morning, code 61 over 0.0 mm at
 both +2 and −2 °C — and runs them without a watch or a network:
 
 ```sh
-tools/season-rules-test.sh      # 13 of 13 passed, 0 failed
+tools/season-rules-test.sh      # 25 of 25 passed, 0 failed
 ```
 
 Two of those rows became measurements rather than codes on 3 Dec, because the
@@ -704,8 +760,11 @@ Freezing then briefly meant cloud as well, and that was the wrong call for one
 plain reason: **the same clouds appear at +10 °C over an overcast city**, so
 they carry no information about cold at all — the dial looked mild on the coldest
 mornings of the year. So frost sits in the rule table again and outranks cloud:
-temperature ≤ 0 with nothing falling draws the empty `clear` strip under the
-frost overlay, whatever the WMO code says, 2/3 included. It is checked after
+temperature below 1 °C with nothing falling draws the `ice` strip (the frozen
+pane, hardlinked over the live names), whatever the WMO code says, 2/3 included.
+1 °C, not 0 °C: at 0.4 °C the glass is frozen, and a threshold at zero put the
+strip either side of midnight often enough to look like the hour was choosing
+it. It is checked after
 snow, rain and fog and before wind, so freezing rain is still rain, freezing fog
 is still fog, and a freezing gale is still a frosted pane rather than gusts.
 
@@ -806,13 +865,17 @@ shows rain rather than a white dial. The frozen pane is not an overlay at all �
 it is the `ice` strip linked over the live frame names, because an overlay on top
 of the strip is what left two weathers on the glass at once.
 
-Rain therefore only ever appears on a wet WMO code — there is no standing force.
-`tools/season.sh rain` is a *preview* override and says so; the next plain run
-reconsiders. Because nothing else on the machine re-reads the sky, a user timer
-(`watch-season.timer`, 15 min, `watch-season.service`) runs the plain script, so
-the dial follows the weather — and follows it back out of rain — without anyone
-remembering to run it. `systemctl --user disable --now watch-season.timer`
-returns the dial to manual.
+Rain therefore only ever appears on a wet WMO code (or on the app's own word) —
+there is no standing force. `tools/season.sh rain` is a *preview* override and
+says so; the next plain run reconsiders.
+
+The sky is re-read **on the watch** every five minutes (`wxswapd.sh` →
+`wxswap.sh`, and the PC timer in §8.7 is only the keepalive for that loop), so
+the dial follows the weather and follows it back out of rain without anyone
+remembering to run it. The PC twin can be put on a 15-minute user timer
+(`watch-season.timer` → `watch-season.service`) for a machine that wants its own
+comparison of every source; `systemctl --user disable --now watch-season.timer`
+returns that half to manual, and the watch keeps deciding either way.
 
 That timer needs an sdb session, and the way it got one was a bug that ran for a
 day: the unit executed `season.sh` alone, which exits "no watch on sdb" in about
@@ -850,6 +913,39 @@ loop the PC started through `tools/season.sh`. Those loops die at every reboot,
 and after a reboot sdb also wants a fresh **Allow** tap, so the PC could not
 restart one. The dial kept the strip it was last given — clouds on a rainy day —
 while the watch's own Weather app said Rain.
+
+### The unit is for the 5.5 watch; this one gets a PC timer instead — 11 Dec
+
+The SM-R800 is Tizen 4.0, and none of that recipe can run on it: `/` is a
+read-only dm-verity image, `/opt/etc` is not writable, there is no user systemd
+and no `cron`, `vconftool` is refused, and installing an app needs a
+root-registered certificate. So there is no boot-time hook at all — nothing runs
+as `owner` when the watch starts, with or without a unit name from the allow-list.
+
+What replaces it is the PC half, which needs no root on either side:
+
+```sh
+tools/wxswap-timer.sh install    # user timer, every 20 s
+sh tools/wxswap-keepalive.sh     # or run once by hand
+```
+
+`tools/wxswap-keepalive.sh` is cheap by design: `sdb devices`, and when the watch
+answers one `ps` for `wxswapd.sh`. It starts the loop only when it is missing,
+pushing a changed `wxswap.sh`/`wxswapd.sh` first. Measured on the watch (11 Dec):
+`kill -9` the loop, and the timer had it back in **10 s** with no manual step;
+a healthy tick prints nothing. Two details are load-bearing and were measured,
+not assumed: the start is `setsid … &` **with the sdb shell kept alive for two
+seconds** (a bare `nohup … &` child is killed by the session teardown, so the
+"restarted" loop was gone by the next tick), and the restart uses `kill -9`
+because busybox `ash` runs a `TERM` trap only after the current `sleep 300`
+returns.
+
+A watch reboot still needs one tap: it drops sdb's trust, and only a human can
+accept the new **Allow** prompt. The keepalive probes the cached address every
+tick and reruns the full discovery at most once every ten minutes, so the loop
+returns within a tick of that tap. With the PC switched off nothing restarts it
+— that limit belongs to the firmware, and it is why the same start is folded into
+`tools/watch-apply.sh` for the post-reboot face apply.
 
 So `tools/wxswap-install.sh` now runs `tools/wxswap-install.device.sh` on the
 watch, which picks an **allowed-but-unused** unit name (the firmware's own units
@@ -922,9 +1018,10 @@ stacked widely stroked circles to fake that softness and rendered as
 filters properly, so the haze has no edge to see. Like the frost it sits right
 after `bg`, under the words.
 
-**`frost.png` is selected again, and only by temperature.** The reservation that
-made it a preview-only state still stands, and it is specifically about a
-**wash**: an even lift of the whole surface is a filter with nothing for the eye
+**The frost overlay was selected again, and only by temperature** — this is the
+step before it became the `ice` strip (§8.7 above): `frost.png` is gone now. The
+reservation that made it a preview-only state still stands, and it is
+specifically about a **wash**: an even lift of the whole surface is a filter with nothing for the eye
 to compare against. (Every one of the earlier attempts — rim ferns, dust, bubbles,
 a flat wash, masked blooms — failed on that or on looking like the wrong
 substance.) So the art does not wash the pane; it draws ice on it, in clusters
@@ -936,9 +1033,11 @@ honest half of the claim (nothing is falling). The cloud substitute it replaced
 failed on the opposite ground: drifting cloud is what the dial already shows on a
 soft 12 °C overcast, so it says nothing about ice.
 
-The state is still mutually exclusive by construction: frost goes on the `clear`
-strip, which draws nothing at all, so a frosted dial can never also rain, snow or
-show petals. `tools/season.sh frost` remains the way to preview it on a warm day.
+The state was mutually exclusive by construction: the frost overlay went on the
+`clear` strip, which draws nothing at all, so a frosted dial could never also
+rain, snow or show petals. The `ice` strip keeps that property today — the whole
+pane is one picture, hardlinked over the live names — and
+`tools/season.sh frost` is still the way to preview it on a warm day.
 
 The cloud strip itself is **pixel art, deliberately small**. Every cloud is built
 from lobes whose undersides sit on one line, so the top scallops and the bottom

@@ -315,6 +315,16 @@ and unhealthy (no loader, wrong idle provider, or the engineering process back).
 It needs the phone plugged into this PC — with the phone away, nothing repairs
 itself.
 
+**The weather loop is not part of that repair, and on a no-root watch it needs
+its own half.** The SM-R800 (Tizen 4.0) has no writable boot path, so
+`tools/wxswap-install.sh`'s unit cannot run there and nothing starts `wxswapd`
+at boot. `tools/wxswap-timer.sh install` adds a second user timer
+(`wxswap-keepalive.timer`, 20 s) that runs `tools/wxswap-keepalive.sh`: start the
+loop if `ps` cannot see it, push changed scripts first, silent when healthy. It
+covers the reboot as soon as sdb answers again; `tools/watch-apply.sh` calls the
+same script, so the documented post-reboot apply restores the face **and** the
+loop. Neither needs root.
+
 **It must never fight a face you picked.** The rule the script encodes:
 
 | selected face | what is on screen | action |

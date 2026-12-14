@@ -4,14 +4,16 @@
 #   sh wxswapd.sh              # loop forever, one swap every 5 minutes
 #   INTERVAL=60 sh wxswapd.sh  # for testing
 #
-# Started at boot by the unit tools/wxswap-install.sh installs, and by
-# tools/season.sh when the PC finds the watch awake and no unit is running. It is
-# deliberately idempotent: a second copy waits for the first instead of fighting
-# it for the dial.
+# Started at boot by the unit tools/wxswap-install.sh installs on the Tizen 5.5
+# watch. On this SM-R800 (Tizen 4.0) there is no writable boot path and no root,
+# so nothing starts it at boot: tools/wxswap-keepalive.sh (a 20 s PC user timer,
+# tools/wxswap-timer.sh install), tools/season.sh and tools/watch-apply.sh start
+# it whenever they find it missing. It is deliberately idempotent: a second copy
+# waits for the first instead of fighting it for the dial.
 #
-# The unit is NOT called wxswap.service: this firmware runs only the unit names in
-# /etc/systemd/system.d/allowed-units, and a new name is enabled and then never
-# executed, silently. The installer picks an allowed name and records it in
+# The 5.5 unit is NOT called wxswap.service: that firmware runs only the unit
+# names in /etc/systemd/system.d/allowed-units, and a new name is enabled and then
+# never executed, silently. The installer picks an allowed name and records it in
 # .unit; see docs/AGENT-PLAYBOOK.md, "the allow-list nobody mentions".
 #
 # Five minutes, not fifteen: a pass is two md5sums and, only on a change, file
@@ -54,8 +56,11 @@ if running_self; then
   while running_self; do sleep 60; done
 fi
 
+# `exit` in the handler matters: a trap that only removes the PID file lets TERM
+# kill the bookkeeping but not the loop, so a restart found the old process still
+# sleeping and called the start a failure. KILL was the only way out.
 echo $$ > "$PID"
-trap 'rm -f "$PID"' EXIT INT TERM
+trap 'rm -f "$PID"; exit 0' EXIT INT TERM
 logline "started, every ${INTERVAL}s"
 
 # One pass immediately: after a reboot the dial may be a day behind.

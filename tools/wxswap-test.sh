@@ -77,24 +77,42 @@ echo mixed > "$ART/.fogdesign"
 # live entry says "Rain", and a cold copy of it is rain at -1 C, not the
 # cloudy-at-minus-one case this test is about.
 python3 - "$DBREAL" "$ART" <<'PY'
-import re, sys
+import re, sys, time
 db, art = sys.argv[1], sys.argv[2]
 raw = open(db, encoding='utf-8', errors='replace').read()
 m = re.search(r'"CITY_TODAY_TEMP": *(-?[0-9.]+)', raw)
 if not m:
     raise SystemExit('no CITY_TODAY_TEMP in ' + db)
 t = re.search(r'"CITY_TODAY_WEATHER_TEXT": *"[^"]*"', raw)
-def stage(temp):
+d = re.search(r'"CITY_TODAY_DATE": *"[0-9]+"', raw)
+def stage(temp, age=0):
     out = raw[:m.start(1)] + temp + raw[m.end(1):]
     if t:
         out = out[:t.start()] + '"CITY_TODAY_WEATHER_TEXT": "Cloudy"' + out[t.end():]
+    if d:
+        # The decision now checks the entry's own stamp: a staged sky has to be
+        # as fresh as a real one, or it is (correctly) ignored.
+        stamp = '"CITY_TODAY_DATE": "%d"' % ((int(time.time()) - age) * 1000)
+        out = out[:d.start()] + stamp + out[d.end():]
     return out
 open(art + '/sky-warm.json', 'w', encoding='utf-8').write(stage('2'))
 open(art + '/sky-cold.json', 'w', encoding='utf-8').write(stage('-1'))
+# The bug this test exists for: Samsung's app cannot refresh on this firmware,
+# so its entry sat on "Rain" for three days and the dial followed it.
+open(art + '/sky-stale.json', 'w', encoding='utf-8').write(stage('4', age=3 * 86400))
+
+# Some builds quote the temperature: "1.0". The reader must drop the quotes, or
+# awk compares the text "1.0" against 1 and calls a warm reading freezing.
+def stage_quoted(temp, age=0):
+    out = stage(temp, age)
+    q = re.search(r'"CITY_TODAY_TEMP": *(-?[0-9.]+)', out)
+    return out[:q.start(1)] + '"' + q.group(1) + '"' + out[q.end(1):]
+open(art + '/sky-quoted-one.json', 'w', encoding='utf-8').write(stage_quoted('1.0'))
+open(art + '/sky-quoted-half.json', 'w', encoding='utf-8').write(stage_quoted('0.5'))
 PY
 
 # ---- 1. the dial is iced, the sky turns to +2 C cloud ------------------------
-DB="$ART/sky-warm.json" ART="$ART" sh tools/wxswap.sh >/dev/null
+DB="$ART/sky-warm.json" ART="$ART" NET=0 sh tools/wxswap.sh >/dev/null
 check "strip stamp: +2 C Cloudy"      clouds "$(head -1 "$ART/.season")"
 check "fog stamp: +2 C Cloudy"        0      "$(head -1 "$ART/.fog")"
 check "first frame is the cloud strip" "$(md5 "$ART/clouds_000.png")" "$(md5 "$ART/petals_000.png")"
@@ -108,7 +126,7 @@ done
 check "frames still holding the ice"  0 "$ICE_LEFT"
 
 # ---- 2. the sky falls below zero: the whole pane ices over ------------------
-DB="$ART/sky-cold.json" ART="$ART" sh tools/wxswap.sh >/dev/null
+DB="$ART/sky-cold.json" ART="$ART" NET=0 sh tools/wxswap.sh >/dev/null
 check "strip stamp: -1 C Cloudy"      ice   "$(head -1 "$ART/.season")"
 check "first frame is the ice"        "$(md5 "$ART/ice.png")" "$(md5 "$ART/petals_000.png")"
 check "frame 037 is the ice"          "$(md5 "$ART/ice.png")" "$(md5 "$ART/petals_037.png")"
@@ -118,9 +136,33 @@ check "last frame is the ice"         "$(md5 "$ART/ice.png")" "$(md5 "$ART/petal
 check "ice frames share one inode"    1 "$(ls -i "$ART/petals_000.png" "$ART/petals_599.png" | awk '{print $1}' | sort -u | wc -l)"
 
 # ---- 3. no change means no work, and it says so -----------------------------
-DB="$ART/sky-cold.json" ART="$ART" sh tools/wxswap.sh >/dev/null
-check "second run of the same sky" 'sky -1 C "Cloudy" -> ice, already showing it' \
+DB="$ART/sky-cold.json" ART="$ART" NET=0 sh tools/wxswap.sh >/dev/null
+check "second run of the same sky" 'sky -1 C "Cloudy" -> ice, already showing it (from the Samsung app)' \
   "$(tail -1 "$ART/.wxswap.log" | cut -d' ' -f3-)"
+
+# ---- 4. a three-day-old Samsung entry must not decide the dial -------------- 
+# This is the 11 Dec bug: the app's entry still said "Rain" from 8 Dec while
+# the sky was partly cloudy, and nothing read the date. The watch's own Weather
+# app cache is the live source and must win.
+printf '2.7 2 %s 0 0 0 0 0 0 0 0 0|Espelkamp\n' "$(date +%s)" > "$ART/cache.txt"
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=0 sh tools/wxswap.sh >/dev/null
+check "stale Samsung entry is ignored"  clouds "$(head -1 "$ART/.season")"
+check "the live wx cache decided it"    "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'from the wx app' && echo yes || echo no)"
+
+# and with no live source at all, the dial is left alone rather than guessed
+printf '4.0 61 0 0 0 0 0 0 0 0 0|Espelkamp\n' > "$ART/cache.txt"
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=0 sh tools/wxswap.sh >/dev/null
+check "no fresh reading leaves the dial" clouds "$(head -1 "$ART/.season")"
+check "and says so"                     "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+
+# ---- 5. the one-degree line, written bare and quoted -------------------------
+# The frost starts BELOW 1 C, so +1.0 is not frost and +0.5 is. Both spellings
+# of the number must decide the same way.
+# No wx cache here: the cache is read first and would answer for the staged file.
+DB="$ART/sky-quoted-one.json" ART="$ART" WXCACHE=/nonexistent NET=0 sh tools/wxswap.sh >/dev/null
+check "quoted +1.0 C is not frost"      clouds "$(head -1 "$ART/.season")"
+DB="$ART/sky-quoted-half.json" ART="$ART" WXCACHE=/nonexistent NET=0 sh tools/wxswap.sh >/dev/null
+check "quoted +0.5 C is frost"          ice    "$(head -1 "$ART/.season")"
 
 printf '%s of %s passed, %s failed\n' "$pass" "$((pass + fail))" "$fail"
 [ "$fail" = 0 ] || exit 1
