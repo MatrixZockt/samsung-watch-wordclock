@@ -101,6 +101,12 @@ if [ "$FORCE" = 2 ]; then
   exit 0
 fi
 
+# The word clock's slot is also checked every tick: Settings -> Watch faces ->
+# colour belongs to the stock face that owns the slot, and choosing a colour
+# rebuilds the slot over ours. tools/face-guard-5.5.sh puts the reference copies
+# back when that happens; silent when the face is intact.
+sh tools/face-guard-5.5.sh >/dev/null 2>&1 || true
+
 # Keep the scripts on the watch current, so a fix reaches the device even when
 # nobody runs tools/season.sh. Compare content, not existence.
 pushed=0

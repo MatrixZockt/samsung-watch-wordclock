@@ -24,14 +24,17 @@
 # and the dial poured because nothing read the entry's own date. A reading with
 # no freshness check is not a reading. So:
 #
-#   1. THE WATCH'S OWN WEATHER APP (org.matrix.wx), which fetches Open-Meteo
+#   1. SAMSUNG'S WEATHER APP, only while its own update stamp is under 3 h old.
+#      On this watch it is fed over Bluetooth from the phone, so it carries the
+#      PHONE'S OWN location (the entry tagged cityId:current) and its sky. It
+#      stays live even when Wi-Fi has no route; a stale entry is not a reading.
+#      Using the phone's location first is the point: the watch has no GPS, and
+#      the phone travels with the user.
+#   2. THE WATCH'S OWN WEATHER APP (org.matrix.wx), which fetches Open-Meteo
 #      over Wi-Fi: data/cache.txt, `<temp> <wmo code> <epoch> ... | <place>`.
 #      Written whenever the app is opened or resumed, so it is the live one.
 #      Fresh within 6 h, the same limit the app itself uses.
-#   2. SAMSUNG'S WEATHER APP, only while its own update stamp is under 3 h old.
-#      On this watch it is fed over Bluetooth, so it is live even when Wi-Fi has
-#      no route; a stale entry is not a reading.
-#   3. THE SKY ITSELF, when every stored reading is older: curl is on this
+#   3. THE SKY ITSELF, when both stored readings are older: curl is on this
 #      firmware and the app ships the CA bundle the 2018 device store lacks.
 #      The shell has no route of its own (see WXPROXY), so this goes through
 #      Tizen's loopback proxy. Cached 15 min so a 5-minute loop does not
@@ -190,15 +193,67 @@ num_after() {
   printf '%s' "$1" | sed -n 's/.*"'"$2"'":\(-\{0,1\}[0-9][0-9.]*\).*/\1/p' | head -1
 }
 
+# The first string value of "key" in one flat JSON line.
+str_after() {
+  printf '%s' "$1" | sed -n 's/.*"'"$2"'":"\([^"]*\)".*/\1/p' | head -1
+}
+
+# 0 when two places are more than 200 km apart (another country/region).
+far_apart() {
+  awk -v a="$1" -v b="$2" -v c="$3" -v d="$4" 'BEGIN {
+    pi = 3.14159265358979; r = 6371
+    dlat = (c - a) * pi / 180; dlon = (d - b) * pi / 180
+    h = sin(dlat/2)^2 + cos(a*pi/180)*cos(c*pi/180)*sin(dlon/2)^2
+    dist = 2 * r * atan2(sqrt(h), sqrt(1 - h))
+    exit !(dist > 200)
+  }'
+}
+
+# The town the watch's own Weather app is showing: the name in the entry whose
+# CITY_LOC is `cityId:current`. The names come BEFORE CITY_LOC in each entry,
+# so they are kept while reading the entry and tested when CITY_LOC arrives.
+# The old reader looked AFTER CITY_LOC and printed the NEXT city in the file --
+# the first saved town (Laax, another country) instead of the current one.
+db_city() {
+  awk '
+    /"CITY_NAME"/     { if (name == "") { s = $0; sub(/.*: *"/, "", s); sub(/".*/, "", s); name = s } next }
+    /"CITY_NAME_ENG"/ { s = $0; sub(/.*: *"/, "", s); sub(/".*/, "", s); name = s; next }
+    /"CITY_LOC"/      { if (index($0, "cityId:current") && name != "") { print name; exit } name = ""; next }
+  ' "$DB" 2>/dev/null
+}
+
+# Percent-encode a place name for the geocoder, byte by byte: spaces, accents
+# and non-Latin scripts all become %XX, so a town in another country geocodes.
+urlenc() {
+  printf '%s' "$1" | od -An -tx1 -v | awk '
+    BEGIN { hex = "0123456789abcdef" }
+    {
+      for (i = 1; i <= NF; i++) {
+        h = $i
+        v = (index(hex, substr(h, 1, 1)) - 1) * 16 + index(hex, substr(h, 2, 1)) - 1
+        ch = sprintf("%c", v)
+        if (ch ~ /[A-Za-z0-9._-]/) printf "%s", ch
+        else printf "%%%s", toupper(h)
+      }
+    }'
+}
+
 # "<lat> <lon>" for the forecast: the app's own fix first, then the town
 # Samsung resolved (still the right town even when its forecast is days old),
-# geocoded once and kept for a day.
+# geocoded once and kept for a day -- unless the current town changes.
 place_latlon() {
   f="$ART/.wxplace"
   now="$(date +%s)"
+  city="$(db_city)"
   if [ -f "$f" ]; then
     a="$(awk '{print $3}' "$f")"
-    case "${a:-}" in ''|*[!0-9]*) ;; *) [ $((now - a)) -lt 86400 ] && { awk '{print $1, $2}' "$f"; return 0; } ;; esac
+    c="$(awk '{ s = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]+[^ \t]+[ \t]+/, "", s); print s }' "$f")"
+    case "${a:-}" in
+      ''|*[!0-9]*) ;;
+      *) if [ $((now - a)) -lt 86400 ] && { [ -z "$c" ] || [ -z "$city" ] || [ "$c" = "$city" ]; }; then
+           awk '{print $1, $2}' "$f"; return 0
+         fi ;;
+    esac
   fi
   p="${WXCACHE%/*}/place.txt"
   if [ -f "$p" ]; then
@@ -207,22 +262,42 @@ place_latlon() {
     case "${lat:-}" in ''|*[!0-9.-]*) lat="" ;; esac
     case "${lon:-}" in ''|*[!0-9.-]*) lon="" ;; esac
     if [ -n "$lat" ] && [ -n "$lon" ]; then
-      printf '%s %s %s\n' "$lat" "$lon" "$now" > "$f"
+      printf '%s %s %s %s\n' "$lat" "$lon" "$now" "$city" > "$f"
       printf '%s %s\n' "$lat" "$lon"
       return 0
     fi
   fi
-  city="$(awk '
-    /"CITY_LOC"/ { if (found) exit; if ($0 ~ /cityId:current/) found = 1; next }
-    found && /"CITY_NAME"/ { s = $0; sub(/.*: *"/, "", s); sub(/".*/, "", s); print s; exit }
-  ' "$DB" 2>/dev/null)"
-  [ -n "$city" ] || return 1
-  q="$(printf '%s' "$city" | sed 's/ /%20/g')"
-  g="$(fetch "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=en&format=json")"
-  lat="$(num_after "$g" latitude)"
-  lon="$(num_after "$g" longitude)"
+  # Two candidates: the town Samsung stored (the phone's own fix, precise) and
+  # the network the watch is on now (ip-api through the watch's proxy,
+  # city-level). While Samsung's entry is fresh the phone's town is the current
+  # one and wins outright. Only when that entry is stale AND the two are more
+  # than 200 km apart (another country) does the network win; otherwise the
+  # stored town stays because it is the more precise one.
+  ilat=""; ilon=""; icity=""
+  ip="$(fetch "http://ip-api.com/json/?fields=status,lat,lon,city")"
+  case "$ip" in *'"status":"success"'*)
+    ilat="$(num_after "$ip" lat)"; ilon="$(num_after "$ip" lon)"
+    icity="$(str_after "$ip" city)" ;;
+  esac
+  case "${ilat:-}" in ''|*[!0-9.-]*) ilat="" ;; esac
+  case "${ilon:-}" in ''|*[!0-9.-]*) ilon="" ;; esac
+  glat=""; glon=""
+  if [ -n "$city" ]; then
+    q="$(urlenc "$city")"
+    g="$(fetch "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=en&format=json")"
+    glat="$(num_after "$g" latitude)"; glon="$(num_after "$g" longitude)"
+    case "${glat:-}" in ''|*[!0-9.-]*) glat="" ;; esac
+    case "${glon:-}" in ''|*[!0-9.-]*) glon="" ;; esac
+  fi
+  lat=""; lon=""
+  if [ -n "$glat" ] && [ -n "$glon" ]; then lat="$glat"; lon="$glon"; fi
+  if [ -n "$ilat" ] && [ -n "$ilon" ]; then
+    if [ -z "$lat" ] || { [ -z "$(read_sky)" ] && far_apart "$glat" "$glon" "$ilat" "$ilon"; }; then
+      lat="$ilat"; lon="$ilon"; city="${icity:-}"
+    fi
+  fi
   [ -n "$lat" ] && [ -n "$lon" ] || return 1
-  printf '%s %s %s\n' "$lat" "$lon" "$now" > "$f"
+  printf '%s %s %s %s\n' "$lat" "$lon" "$now" "$city" > "$f"
   printf '%s %s\n' "$lat" "$lon"
 }
 
@@ -249,27 +324,31 @@ read_net() {
   cat "$f"
 }
 
+# Diagnostics: the current town only, without touching the dial.
+if [ "${1:-}" = "--city" ]; then db_city; exit 0; fi
+
 temp=""; text=""; cat=""; code=""; precip=""; vis=""; src=""
 
-# 1. the app the user is actually reading
-wx="$(read_wx)"
-if [ -n "$wx" ]; then
-  temp="$(printf '%s' "$wx" | awk '{print $1}')"
-  code="$(printf '%s' "$wx" | awk '{print $2}')"
-  cat="$(cat_of_code "$code")"
-  text="code $code"
-  src="the wx app"
+# 1. Samsung's app, only while its own stamp is recent. On this watch it is
+# fed over Bluetooth from the phone, so this is the phone's own location and
+# sky -- the phone's location is used whenever it is available.
+sky="$(read_sky)"
+if [ -n "$sky" ]; then
+  temp="${sky%% *}"
+  text="${sky#* }"
+  cat="$(cat_of "$text")"
+  src="the Samsung app"
 fi
 
-# 2. Samsung's app, only while its own stamp is recent. On this watch it is
-# fed over Bluetooth, so it is live even when Wi-Fi has no route.
+# 2. the watch's own Weather app, when the phone's entry is stale
 if [ -z "$cat" ]; then
-  sky="$(read_sky)"
-  if [ -n "$sky" ]; then
-    temp="${sky%% *}"
-    text="${sky#* }"
-    cat="$(cat_of "$text")"
-    src="the Samsung app"
+  wx="$(read_wx)"
+  if [ -n "$wx" ]; then
+    temp="$(printf '%s' "$wx" | awk '{print $1}')"
+    code="$(printf '%s' "$wx" | awk '{print $2}')"
+    cat="$(cat_of_code "$code")"
+    text="code $code"
+    src="the wx app"
   fi
 fi
 

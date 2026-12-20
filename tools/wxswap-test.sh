@@ -153,16 +153,41 @@ check "the live wx cache decided it"    "yes" "$(tail -1 "$ART/.wxswap.log" | gr
 printf '4.0 61 0 0 0 0 0 0 0 0 0|Espelkamp\n' > "$ART/cache.txt"
 DB="$ART/sky-stale.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=0 sh tools/wxswap.sh >/dev/null
 check "no fresh reading leaves the dial" clouds "$(head -1 "$ART/.season")"
-check "and says so"                     "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+source="$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+check "and says so"                     "yes" "$source"
+
+# ---- 4b. the phone's location (fresh Samsung entry) beats the wx cache -------
+# The Samsung entry is fed over Bluetooth from the phone, so when it is fresh
+# it is the phone's own location and sky. A fresh wx cache must not win.
+printf '2.7 2 %s 0 0 0 0 0 0 0 0 0|Espelkamp\n' "$(date +%s)" > "$ART/cache.txt"
+DB="$ART/sky-cold.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=0 sh tools/wxswap.sh >/dev/null
+check "fresh phone entry decides the sky" ice   "$(head -1 "$ART/.season")"
+check "and the wx cache did not"          "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'from the Samsung app' && echo yes || echo no)"
 
 # ---- 5. the one-degree line, written bare and quoted -------------------------
 # The frost starts BELOW 1 C, so +1.0 is not frost and +0.5 is. Both spellings
 # of the number must decide the same way.
-# No wx cache here: the cache is read first and would answer for the staged file.
+# No wx cache here: a fresh cache would answer when the Samsung entry is stale.
 DB="$ART/sky-quoted-one.json" ART="$ART" WXCACHE=/nonexistent NET=0 sh tools/wxswap.sh >/dev/null
 check "quoted +1.0 C is not frost"      clouds "$(head -1 "$ART/.season")"
 DB="$ART/sky-quoted-half.json" ART="$ART" WXCACHE=/nonexistent NET=0 sh tools/wxswap.sh >/dev/null
 check "quoted +0.5 C is frost"          ice    "$(head -1 "$ART/.season")"
+
+# ---- 6. the current city, not the next one ----------------------------------
+# place_latlon() used to look for CITY_NAME AFTER CITY_LOC. In Samsung's file
+# each entry has the name BEFORE CITY_LOC, so that read the NEXT entry's name --
+# the first saved town (Laax) instead of the current one (Ascona). The dial then
+# showed the weather of a town in another country. --city prints the town the
+# fallback geocodes, without touching the dial.
+CITY_WANT="$(python3 - "$DBREAL" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8', errors='replace'))
+cur = next((c for c in (d.get('WEATHER_INFO') or []) if c.get('CITY_LOC') == 'cityId:current'), None) or {}
+print(cur.get('CITY_NAME_ENG') or cur.get('CITY_NAME') or '')
+PY
+)"
+[ -n "$CITY_WANT" ] || CITY_WANT="$(head -1 "$ART/.season")"   # DB without a current city: skip
+check "fallback city is cityId:current" "$CITY_WANT" "$(DB="$DBREAL" ART="$ART" NET=0 sh tools/wxswap.sh --city)"
 
 printf '%s of %s passed, %s failed\n' "$pass" "$((pass + fail))" "$fail"
 [ "$fail" = 0 ] || exit 1

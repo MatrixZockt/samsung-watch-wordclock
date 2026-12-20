@@ -135,10 +135,20 @@ wl "mkdir -p $ART_DEV && rm -f $ART_DEV/petals_*.png $ART_DEV/snow_*.png $ART_DE
 # 2. Push the built payload into the writable data tree. Labels come from the directory's
 #    transmute rule (User::App::Shared), which the engine can read.
 say "installing into $W"
-w "mkdir -p $W" >/dev/null
+# The slot is kept read-only so the watch's own colour customizer (which belongs
+# to the stock "Large" face that owns this slot) cannot rebuild it over ours:
+# open it for this write, then lock it again below. The reference copies in
+# $ART_DEV/.face are what tools/face-guard-5.5.sh restores from.
+w "mkdir -p $W; chmod 777 $W 2>/dev/null; chmod 777 $W/watchface.xml $W/${SLOT}_result.xml $W/${SLOT}.png 2>/dev/null" >/dev/null
 for f in "watchface.xml" "${SLOT}_result.xml" "${SLOT}.png"; do
   timeout 60 "$SDB" -s "$DEV" push "/tmp/$SLOT/$f" "$W/$f" >/dev/null || { say "REFUSED: push of $f failed"; exit 1; }
 done
+# /opt/usr/apps/.shared/com.samsung.watchface/data/result.xml holds the colour and
+# complication choice of the face the picker last customized. If it still names
+# this slot with Samsung's choice, put ours back with the slot.
+wl "SH=/opt/usr/apps/.shared/com.samsung.watchface/data; if [ -f \$SH/result.xml ] && grep -q $SLOT \$SH/result.xml; then cp $W/${SLOT}_result.xml \$SH/result.xml; fi" >/dev/null
+# Reference copies live under /opt/usr/media, which the customizer never writes.
+wl "mkdir -p $ART_DEV/.face && cp $W/watchface.xml $W/${SLOT}_result.xml $W/${SLOT}.png $ART_DEV/.face/ && chmod 444 $W/watchface.xml $W/${SLOT}_result.xml $W/${SLOT}.png 2>/dev/null; chmod 555 $W 2>/dev/null" >/dev/null
 
 # 3. Put the dial back in the state it was in. The tarball above carries the
 #    BLOSSOM strip as petals_000..299.png, so extracting it silently reverts a

@@ -363,6 +363,25 @@ Because the slot is borrowed, the **thumbnail in the picker stays Samsung's stoc
 "Large" dial**: that PNG is on the read-only system partition. The dial itself is
 ours; the preview tile cannot be, without root.
 
+### 8.3b The colour customizer belongs to the stock face
+
+Settings → Watch faces → Large → colour (and the complication pickers) are the
+stock "Large" face's options, not ours. Choosing a colour makes
+`com.samsung.watchface` rebuild the slot from the ROM: it wrote its own
+`watchface.xml`, `<pkg>_result.xml` and icon over ours, and put the chosen colour
+in `/opt/usr/apps/.shared/com.samsung.watchface/data/result.xml`. On 16 Dec that
+reset the dial to the stock face and the word clock XML was gone from the watch.
+
+Two things keep that from being irreversible:
+
+* the slot's three files are left read-only (`chmod 555` dir, `444` files) after
+  every install, so a customizer run as `owner` cannot replace them;
+* `tools/face-guard-5.5.sh` compares the slot with the reference copies in
+  `/opt/usr/media/wc/.face` and copies them back if anything did overwrite them.
+  `tools/wxswap-keepalive.sh` runs it on every 20 s tick. The engine reloads a
+  slot's XML only when the face is re-picked, so after a restore pick Large once
+  in Settings → Watch faces.
+
 ### 8.4 What 5.5 keeps and what it drops
 
 * `com.samsung.watchface` is unchanged in shape: `res/theme/<CODE>`, the same
@@ -595,20 +614,22 @@ well as frame 037); and the per-command timeout of 60 s was no longer enough for
 happily switched the season instead of re-copying what the dial was showing — it
 now takes the strip and both overlays from the current stamps.
 
-**On the watch (`tools/wxswap.sh`, every five minutes) the order is the reverse
-of this PC's**, and that reversal is the fix for a dial that poured for three
-days. Samsung's app cannot refresh on this firmware — there is no phone
-companion to feed it — so its entry sat on "Rain" from 8 Dec while the sky was
-partly cloudy. A reading with no freshness check is not a reading, so Samsung's
-entry is trusted only while its own update stamp is under 3 h old:
+**On the watch (`tools/wxswap.sh`, every five minutes) the phone comes first**
+(20 Dec), and every stored reading has a freshness check so a stale entry
+cannot rule the dial:
 
-1. **the watch's own wx app** (`org.matrix.wx`), which fetches Open-Meteo over
+1. **Samsung's Weather app**, under its 3 h stamp. On this watch it is fed over
+   Bluetooth from the phone, so it carries the **phone's own location** (the
+   entry tagged `cityId:current`) and its sky. The watch has no GPS, and the
+   phone travels with the user, so this is used whenever it is fresh; it also
+   stays live when Wi-Fi has no route;
+2. **the watch's own wx app** (`org.matrix.wx`), which fetches Open-Meteo over
    Wi-Fi: `data/cache.txt`, `<temp> <wmo code> <epoch> …`, written whenever the
    app is opened or resumed and fresh within the app's own 6 h. **Not installed
-   on this watch today**, so on this unit the branch below is what decides;
-2. **Samsung's Weather app**, under its 3 h stamp. It is fed over Bluetooth, so
-   it stays live even when Wi-Fi has no route, which is why it is still read;
-3. **Open-Meteo, fetched from the watch itself.** The shell has no route of its
+   on this watch today**, so it is the fallback when the phone's entry is stale;
+3. **Open-Meteo, fetched from the watch itself.** While the phone's entry is
+   fresh its town is the current one and is kept; the ip-api network location
+   is used only when that entry is stale and is more than 200 km away. The shell has no route of its
    own — the kernel answers every non-loopback connect with ICMP
    port-unreachable — so the request goes through Tizen's loopback HTTP proxy
    (`127.0.0.1:8080`) with the app's CA bundle, cached 15 min so a five-minute
@@ -738,6 +759,34 @@ WC_LON=8.62
 
 Those live in `.env.local` (gitignored). ip-api survives only as the last
 resort, for a PC with no watch attached and no pin.
+
+**The on-watch fallback had the same city read wrong (20 Dec).** When the
+Samsung entry is stale, `tools/wxswap.sh` geocodes the current town for
+Open-Meteo. Its `place_latlon()` looked for `CITY_NAME` *after* `CITY_LOC`,
+but in Samsung's file the name comes *before* `CITY_LOC` in each entry, so it
+read the NEXT entry's name — the first saved town (Laax) instead of the current
+one (Ascona). The dial then followed another country's weather whenever the
+phone's entry went stale. `db_city()` now keeps the names while reading an
+entry and prints them when `CITY_LOC` is `cityId:current`; `--city` prints it
+without touching the dial. Two travel bugs went with it: the geocoder query is
+now percent-encoded byte by byte (accents and non-Latin names work, not just
+spaces), and `.wxplace` stores the town as its 4th field so a change of town
+re-geocodes at once instead of keeping the old coordinates for a day.
+`tools/wxswap-test.sh` checks the current-city read (19 of 19 passed).
+
+**Network location as the travel guard (20 Dec).** When the phone's entry is
+stale, `place_latlon()` also asks ip-api through the watch's proxy. If the
+geocoded stored town and the network location are more than 200 km apart
+(another country or far region), the network location wins; if they are close,
+the stored town stays because it is more precise. When the phone's entry is
+fresh, its town always wins (the phone's location is used when possible).
+Checked on the watch: a stale Ascona DB stays Ascona, a far stale DB (Cameron,
+US) becomes Agno (the phone's network location).
+
+The phone's location is now first (20 Dec): while the Samsung entry is fresh,
+its town is used as the current one and the ip-api network location does not
+override it. The ip-api guard stays for the case where the phone's entry has
+gone stale and the watch is far away (> 200 km).
 
 One more measurement beat the code on 3 Dec: at the right town the cell still
 reported `visibility 21000` — a grid average, not the street — while the same
@@ -872,7 +921,10 @@ says so; the next plain run reconsiders.
 The sky is re-read **on the watch** every five minutes (`wxswapd.sh` →
 `wxswap.sh`, and the PC timer in §8.7 is only the keepalive for that loop), so
 the dial follows the weather and follows it back out of rain without anyone
-remembering to run it. The PC twin can be put on a 15-minute user timer
+remembering to run it. **Since 20 Dec the loop is stopped**: the on-watch loop,
+the PC keepalive timer (`wxswap-keepalive.timer`) and the stray sleepers were
+removed, so nothing runs in the background. `tools/wxswap-timer.sh install`
+starts the keepalive again, and `tools/season.sh` starts the loop by hand. The PC twin can be put on a 15-minute user timer
 (`watch-season.timer` → `watch-season.service`) for a machine that wants its own
 comparison of every source; `systemctl --user disable --now watch-season.timer`
 returns that half to manual, and the watch keeps deciding either way.
