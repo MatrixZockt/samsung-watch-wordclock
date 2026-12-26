@@ -37,11 +37,16 @@ if [ "$(w 'id -u')" != 0 ]; then
 fi
 [ "$(w 'id -u')" = 0 ] || { echo "no root shell on the watch (sdb root on was refused)" >&2; exit 1; }
 
-w "mkdir -p $ART" >/dev/null
+w "mkdir -p $ART $ART/bin" >/dev/null
 for f in wxswap.sh wxswapd.sh wxswap-install.device.sh; do
   "$SDB" -s "$DEV" push "tools/$f" "$ART/$f" >/dev/null 2>&1 \
     || { echo "push of $f failed" >&2; exit 1; }
   w "chmod 755 $ART/$f" >/dev/null
 done
+if [ -f tools/bin/wxd ]; then
+  "$SDB" -s "$DEV" push tools/bin/wxd "$ART/bin/wxd" >/dev/null 2>&1 \
+    || { echo "push of bin/wxd failed" >&2; exit 1; }
+  w "chmod 755 $ART/bin/wxd" >/dev/null
+fi
 
 w "sh $ART/wxswap-install.device.sh"

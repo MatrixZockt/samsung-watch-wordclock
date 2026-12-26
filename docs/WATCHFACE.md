@@ -4,11 +4,14 @@ A Japanese-minimalist word clock grafted into the stock Samsung watch-face
 engine: `改善` stacked on the left, `IT IS` with a hairline under it, the hour,
 and the exact minute as words (`ONE FIFTY ONE`).
 
-It installs as a **normal, switchable watch face** — it appears in
-Settings → Watch faces with our dial as its thumbnail, and every stock face
-stays selectable next to it. Nothing is written to the root filesystem: the
-graft is a handful of `mount --bind`s plus a copy of one XML file, so a reboot
-returns the watch to stock, and re-running the script brings the face back.
+It installs as a **normal, switchable watch face** — it appears in Settings →
+Watch faces under the stock "Large" slot, and every stock face stays selectable
+next to it. On retail Tizen 5.5 the installer (`tools/face-install-5.5.sh`)
+needs no root: it writes the art under `/opt/usr/media/wc` and the slot's XML,
+result XML and icon into the writable watch-face data folder. Those writes
+survive a reboot, and the face needs no PC after install. The earlier 4.0
+engineering-image method (bind mounts, no persistence) is kept below only as
+history.
 
 Every "Traps" item below failed **silently** (black screen, no error). That is
 why this document exists.
@@ -19,10 +22,11 @@ why this document exists.
 
 **On Tizen 5.5 (current firmware) use section 8.** Everything below it — the
 root access, Smack transitions, bind mounts and `vconftool` writes — describes
-the 4.0 engineering image and is refused by retail 5.5.
+the 4.0 engineering image and is refused by retail 5.5. A simple install guide
+is in [README.md](../README.md).
 
 ```sh
-tools/face-install-5.5.sh        # 5.5: stage art + XML into the u6 slot
+tools/face-install-5.5.sh         # 5.5: stage art + XML into the u6 slot + weather auto-start
 tools/face-install-5.5.sh --check # 5.5: verify only
 tools/face-preview.py --bezel    # what the panel shows: round, true 360 px
 tools/season.sh                  # blossom / snow / rain / wind / frost / fog, from the weather
@@ -598,7 +602,7 @@ why.) So the XML keeps a single unconditional `<image-set>` over the
 **The choice is made outside the face: on the watch by `tools/wxswap.sh`, and
 from this PC by its twin `tools/season.sh`.** The on-watch copy is the one that
 normally decides — it reads the sky itself and swaps the frames on local disk
-every five minutes — and the PC script runs the same rules from outside when it
+every ten minutes — and the PC script runs the same rules from outside when it
 can reach the watch, with the extras a shell cannot do on the glass (geocoding,
 humidity against dew point, the wind bands). Artwork is re-read live (only the
 XML needs a re-pick, §8.6), so copying `snow_*` over `petals_*` on the watch
@@ -614,58 +618,57 @@ well as frame 037); and the per-command timeout of 60 s was no longer enough for
 happily switched the season instead of re-copying what the dial was showing — it
 now takes the strip and both overlays from the current stamps.
 
-**On the watch (`tools/wxswap.sh`, every five minutes) the phone comes first**
-(20 Dec), and every stored reading has a freshness check so a stale entry
-cannot rule the dial:
+**On the watch (`tools/wxswap.sh`, every ten minutes) the sky outside comes
+first** (21 Dec), located at the **phone's town**, and every stored reading has
+a freshness check so a stale entry cannot rule the dial:
 
-1. **Samsung's Weather app**, under its 3 h stamp. On this watch it is fed over
-   Bluetooth from the phone, so it carries the **phone's own location** (the
-   entry tagged `cityId:current`) and its sky. The watch has no GPS, and the
-   phone travels with the user, so this is used whenever it is fresh; it also
-   stays live when Wi-Fi has no route;
-2. **the watch's own wx app** (`org.matrix.wx`), which fetches Open-Meteo over
-   Wi-Fi: `data/cache.txt`, `<temp> <wmo code> <epoch> …`, written whenever the
-   app is opened or resumed and fresh within the app's own 6 h. **Not installed
-   on this watch today**, so it is the fallback when the phone's entry is stale;
-3. **Open-Meteo, fetched from the watch itself.** While the phone's entry is
-   fresh its town is the current one and is kept; the ip-api network location
-   is used only when that entry is stale and is more than 200 km away. The shell has no route of its
+1. **Open-Meteo, fetched from the watch itself**, at the phone's current town
+   (the Samsung entry tagged `cityId:current`, while it is fresh) or the ip-api
+   network location when the watch has travelled. The shell has no route of its
    own — the kernel answers every non-loopback connect with ICMP
    port-unreachable — so the request goes through Tizen's loopback HTTP proxy
-   (`127.0.0.1:8080`) with the app's CA bundle, cached 15 min so a five-minute
-   loop does not hammer a free service. This fetch asks for temperature, code,
+   (`127.0.0.1:8080`) with the app's CA bundle, cached 30 min so the loop does
+   not wake the Wi-Fi radio more often than it must (21 Dec: was 15 min). This
+   fetch asks for temperature, code,
    visibility and precipitation; it does **not** ask for humidity or dew point,
    so saturated-air mist is a PC-only rule and the watch's fog is code 45/48 or
-   under 1 km of visibility;
+   under 1 km of visibility. **20 Dec proved why this is first:** the fresh
+   Samsung watch entry said 4 °C "Cloudy" while the phone and the window said
+   rain, and the dial showed clouds in the rain;
+2. **Samsung's Weather app**, under its 3 h stamp — the fallback when the watch
+   has no network route. On this watch it is fed over Bluetooth and carries the
+   phone's own location (`cityId:current`), so its town is still the location
+   source above;
+3. **the watch's own wx app** (`org.matrix.wx`), which fetches Open-Meteo over
+   Wi-Fi: `data/cache.txt`, `<temp> <wmo code> <epoch> …`, written whenever the
+   app is opened or resumed and fresh within the app's own 6 h. **Not installed
+   on this watch today**;
 4. **nothing usable: the dial is left exactly as it is.** An unattended loop that
-   guesses every five minutes is worse than one that waits a tick.
+   guesses every ten minutes is worse than one that waits a tick.
 
 **From this PC (`tools/season.sh`, the twin) the order is by closeness to the
 wrist**, because the PC can afford to compare all of them and to do the work the
 watch's shell cannot:
 
-1. **the watch's own Weather app** — the forecast the user is actually reading
-   on the wrist, at the place the watch resolved from the phone's GPS. Its
-   database (`/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt`)
+1. **Open-Meteo from this PC**, **located by the watch's own Weather app**
+   (its `cityId:current` town), cached 10 min in `tmp/season-weather.txt`
+   (`<temp> <code> <epoch> <vis> <precip> <fog> <mist>`). Like the watch, it
+   comes first since 21 Dec: the Samsung entry can be stale ("Cloudy" in the
+   rain, 20 Dec);
+2. **the watch's own Weather app** — the forecast the user is reading on the
+   wrist, at the place the watch resolved from the phone's GPS. Its database
+   (`/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt`)
    holds one `WEATHER_INFO` object per city, and the one whose `CITY_LOC` is
-   `cityId:current` carries `CITY_TODAY_TEMP`, `CITY_TODAY_WEATHER_TEXT`
-   (`Fair`, `Mostly Cloudy`, `Clear`, `Snow Shower` …), `CITY_TODAY_ICON_NUM`,
-   humidity and wind.
-   That is what the dial follows now, because it is what you can check against
-   the window: on 6 Dec the app said **−1 °C, "Cloudy"** for Espelkamp while
-   Open-Meteo's grid insisted on fog and 200 m of visibility. −1 °C and
-   "Cloudy" is frost — ice on the glass, not mist — and that is the state the
-   rules pick from the app's own numbers;
-2. the watch's wx app cache (`/opt/usr/apps/org.matrix.wx/data/cache.txt`,
+   `cityId:current` carries `CITY_TODAY_TEMP`, `CITY_TODAY_WEATHER_TEXT`,
+   `CITY_TODAY_ICON_NUM`, humidity and wind. Used only when there is no fresh
+   network reading;
+3. the watch's wx app cache (`/opt/usr/apps/org.matrix.wx/data/cache.txt`,
    `<temp> <wmo code> <epoch> …`, fresh within 6 h) — **not installed on this
-   watch today**, so in practice this branch is untested;
-3. Open-Meteo from this PC, still **located by the watch's own Weather app**,
-   cached 10 min in `tmp/season-weather.txt` (`<temp> <code> <epoch> <vis>
-   <precip> <fog> <mist>`) — the fallback for when the app has no entry;
-4. the calendar alone when neither answers — Dec–Feb clouds, else blossom — with
+   watch today**;
+4. the calendar alone when nothing answers — Dec–Feb clouds, else blossom — with
    no claim at all about the sky.
 
-The app's own words come first in both scripts, and both map them the same way:
+The app's own words are mapped the same way in both scripts:
 
 | the app says                                             | dial                                        |
 | -------------------------------------------------------- | ------------------------------------------- |
@@ -727,9 +730,11 @@ means fog, checked before rain (haze with a little drizzle in it reads as fog).
 - **Rain has to be falling.** The reading was code 61 at 6.1 °C with **0.0 mm of
 precipitation and 26.7 km of visibility** — no rain anywhere — and the dial
 poured, because the rule only read the code, which is the model's 15-minute bin.
-A rain code with nothing measured and the air still clear now falls through to
-the rows below it (frost at −2 °C, otherwise `clouds`); in murk the code wins,
-because a trace reads as 0.0 mm.
+A rain code with 0.0 mm and the air still clear (visibility ≥ 20 km) now falls
+through to the rows below it (frost at −2 °C, otherwise `clouds`); in murk the
+code wins, because a trace reads as 0.0 mm. 21 Dec tightened that cut from 8 km
+to 20 km: Open-Meteo reported code 61 over 0.0 mm at 15.6 km visibility while
+it was raining outside, and the dial showed clouds.
 
 Neither of those helps if the coordinates are wrong, and by default they were:
 `ip-api` answers with the **ISP's city**, and on 3 Dec it answered **Hanover**
@@ -774,19 +779,67 @@ spaces), and `.wxplace` stores the town as its 4th field so a change of town
 re-geocodes at once instead of keeping the old coordinates for a day.
 `tools/wxswap-test.sh` checks the current-city read (19 of 19 passed).
 
-**Network location as the travel guard (20 Dec).** When the phone's entry is
-stale, `place_latlon()` also asks ip-api through the watch's proxy. If the
-geocoded stored town and the network location are more than 200 km apart
-(another country or far region), the network location wins; if they are close,
-the stored town stays because it is more precise. When the phone's entry is
-fresh, its town always wins (the phone's location is used when possible).
-Checked on the watch: a stale Ascona DB stays Ascona, a far stale DB (Cameron,
-US) becomes Agno (the phone's network location).
+**Network location as the travel guard (20 Dec, tightened 21 Dec).**
+`place_latlon()` also asks ip-api through the watch's proxy. If the geocoded
+stored town and the network location are more than 200 km apart (another
+country or far region), the network location wins; if they are close, the
+stored town stays because it is more precise. Since 21 Dec that override does
+not wait for the Samsung entry to go stale: a wrong geocode (a namesake town in
+another country) also disagrees with the network, and the network is right.
+When the phone's town agrees with the network (< 200 km), its town wins.
+Checked on the watch: a far stale DB (Cameron, US) becomes Agno (the phone's
+network location).
 
-The phone's location is now first (20 Dec): while the Samsung entry is fresh,
-its town is used as the current one and the ip-api network location does not
-override it. The ip-api guard stays for the case where the phone's entry has
-gone stale and the watch is far away (> 200 km).
+**Geocoding is disambiguated by state (21 Dec).** A name alone is ambiguous:
+Open-Meteo's geocoder answers "Cameron" with Cameron, Texas first (North
+Carolina is index 7 of 10), "London" with the UK first (Ontario second),
+"Paris" with France first (Texas second), "San José" with California first
+(Costa Rica second), "Waldkirch" with St. Gallen first
+(Baden-Württemberg second). The watch DB also stores the state
+(`CITY_STATE_ENG`: "Ticino", "North Carolina" ...). `db_state()` reads it
+for `cityId:current`, the geocoder is asked for `count=10` results, and
+`geo_pick()` keeps the result whose `admin1` matches the state (normalised:
+case, accents folded so "Baden-Württemberg" matches Open-Meteo's
+"Baden-Wurttemberg" and "San José" matches "Provincia de San José",
+punctuation, leading "Canton of", "Province of", "Region", "Department");
+when none matches, the first result stays. Same rule on the PC
+(`watch_state()` + `geocode(name, state, source)`); the cache key is
+"name, state". `.wxplace` stores "town state" so a state change re-geocodes.
+Diagnostics: `sh tools/wxswap.sh --state`, `--geopick <state>` (JSON on stdin).
+`tools/wxswap-test.sh` checks the state pick for Cameron NC/TX, London ON/UK,
+Paris TX, Waldkirch SG/DE and the "Canton of" normalisation.
+
+**The phone's weather comes first again, and Wi-Fi is a gated fallback (26 Dec).**
+On the watch `wxswap.sh` now reads Samsung's `cityId:current` entry first when its
+stamp is under 3 h old: its temperature and text ("Rain", "Cloudy" ...) are
+enough for every strip rule (rain/snow/fog/cloud/clear, frost below 1 °C).
+Open-Meteo is only a fallback, and `read_net()` runs only when Wi-Fi is on
+(`wlan0` operstate up), the watch has its own internet route (a default route in
+`/proc/net/route`), AND no phone is connected over Bluetooth. Wi-Fi linked to a
+router with no internet therefore causes no fetch at all. A failed fetch also
+writes `.wxnetfail`, so no new try happens for 30 min (`NET_MAX_AGE`); a success
+removes it. The phone link
+is read with `tools/bin/btcl status` (adapter ON and a bonded device with
+`connected=1`); `tools/wxswap-keepalive.sh` pushes that binary to
+`/opt/usr/media/wc/bin/btcl`. The PC twin `season.sh` has the same source order.
+The loop (`wxswapd.sh`) also checks the Samsung file's mtime locally every 60 s
+(`stat`, no radio) and runs at once when the phone-fed file changes, plus a full
+pass every 10 min. A true push from the phone would need an app on the phone.
+`tools/wxswap-test.sh` checks the phone-first order, the Wi-Fi/route/Bluetooth
+gates, the failed-fetch backoff and the file-change wake (46 of 46 passed). Cross-country checked 26 Dec with
+fresh fixtures: Tokyo "Rainy" 14 °C → rain, São Paulo "Clear" 27 °C → blossom,
+Zurich "Snow" -2 °C → snow, all from the phone entry with no network fetch; a
+stale Tokyo entry with Wi-Fi on and no phone fell back to Open-Meteo at the
+geocoded Tokyo coordinates. Live geocoding matched Tokyo, São Paulo, Zurich and
+New York to the right city.
+
+**The sky now comes from Open-Meteo first (21 Dec).** On 20 Dec the phone and
+the window said rain while the watch showed clouds: the fresh Samsung entry
+said 4 °C "Cloudy", and the loop took it over Open-Meteo. The phone's town is
+still the location, but the sky is the one outside: Open-Meteo first on the
+watch (`wxswap.sh`) and on the PC (`season.sh`); the Samsung text is only the
+fallback when there is no network. `tools/wxswap-test.sh` checks a fresh
+network reading of rain against a fresh "Cloudy" entry (23 of 23 passed).
 
 One more measurement beat the code on 3 Dec: at the right town the cell still
 reported `visibility 21000` — a grid average, not the street — while the same
@@ -918,13 +971,61 @@ Rain therefore only ever appears on a wet WMO code (or on the app's own word) �
 there is no standing force. `tools/season.sh rain` is a *preview* override and
 says so; the next plain run reconsiders.
 
-The sky is re-read **on the watch** every five minutes (`wxswapd.sh` →
-`wxswap.sh`, and the PC timer in §8.7 is only the keepalive for that loop), so
-the dial follows the weather and follows it back out of rain without anyone
-remembering to run it. **Since 20 Dec the loop is stopped**: the on-watch loop,
-the PC keepalive timer (`wxswap-keepalive.timer`) and the stray sleepers were
-removed, so nothing runs in the background. `tools/wxswap-timer.sh install`
-starts the keepalive again, and `tools/season.sh` starts the loop by hand. The PC twin can be put on a 15-minute user timer
+The sky is re-read **on the watch** by `wxswap.sh`, so the dial follows the
+weather and follows it back out of rain without anyone remembering to run it.
+**21 Dec: the loop was stopped on request; 26 Dec: started again and it is meant
+to stay running.** For battery it is lighter than before: the online reading is
+cached 30 min instead of 15, and the phone's town is still cached for a day and
+only re-geocoded when the town changes.
+
+**26 Dec: the loop waits for the phone's write instead of polling (wxd).**
+The phone already pushes weather to the watch: Samsung's weather sync writes the
+watch's shared weather file over Bluetooth. The old loop woke the CPU every 60 s
+just to stat that file. `tools/wxd.c` (built by `tools/wxd-build.sh` into
+`tools/bin/wxd`, pushed to `/opt/usr/media/wc/bin/wxd`) now watches the file's
+folder with the kernel's file-change watch (inotify). It sleeps with zero wakes,
+runs `wxswap.sh` when the phone writes or replaces the file, and has one slow
+safety pass every hour (`SAFETY`, default 3600 s; 26 Dec: was 30 min, made
+slower for battery). `wxswapd.sh` is now only a launcher that hands over to
+`wxd`; the old 60 s stat loop was removed (26 Dec). Tested: `tools/wxd-test.sh`
+13/13 on the PC (one pass at start, quiet when idle, wakes on direct write and
+on rename, ignores other files, one copy, removes its PID file on TERM, safety
+pass runs); on the watch a sandbox copy of the DB was written and renamed and
+`wxd` woke at once; a live `touch` of the real Samsung file logged
+`change: wxswap` within 2 s and the dial stayed on clouds from the Samsung app.
+
+**26 Dec: how often does the phone send?** The Samsung DB holds
+`SETTING_AUTO_REFRESH_TIME: 1` and `SETTING_LOCATION_ON: 1` for the current city
+(Espelkamp), and the phone's own stamp `CITY_TODAY_DATE` was 17:07 on 26 Dec.
+`wxd` logs one `change: wxswap` line for every write. `tools/wxpush-report.sh`
+reads that log from the watch and prints the write times, the gaps between them,
+and the DB's refresh settings. A real cadence needs a few hours of real phone
+writes (manual touches also log a change). The PC cannot change the phone's
+weather settings; those live on the phone.
+
+**26 Dec: auto-start after a watch reboot now works on this retail 5.5 watch.**
+The word clock face is Samsung's stock engine (`com.samsung.watchface`), not
+our app, and custom apps still cannot install (`Check certificate error [-12]`,
+sub-code `<-32>`: Samsung's current VD distributor chain is not trusted by this
+firmware and Tizen's test distributor certs expired in 2022; `sdb root on` is
+denied). The working path is the watch's own **systemd user manager**: it runs
+at boot as `owner` (`user@5001`) and loads service files from
+`~/.config/systemd/user`, which is on writable `/opt`. `tools/wxswap-autostart.sh`
+installs `wxd.service` there (runs `/opt/usr/media/wc/wxswapd.sh`, restarts it
+if it dies). No root, no PC, no signature check. Verified on 26 Dec: the
+service started wxd, read the Samsung weather file and wrote the sky log; a
+touch of the DB produced `change: wxswap` in about 2 s. After a reboot the dial's
+**temperature** still follows the phone from Samsung's own weather source
+(`weather.currentTemperature`), and now the sky art does too. Check it with
+`sh tools/wxswap-autostart.sh --status` or
+`sh tools/wxswap-keepalive.sh --status`.
+
+**26 Dec: the PC keepalive timer was installed and then removed on request.**
+The PC is not supposed to check the watch. `tools/wxswap-timer.sh remove`
+removed the 20 s user timer, so the PC no longer runs `wxswap-keepalive.sh`; the
+watch and the phone work by themselves, and `wxd.service` starts at watch boot
+(`tools/wxswap-autostart.sh`). `tools/wxswap-keepalive.sh` is only for pushing
+changed scripts or repairing the loop by hand. The PC twin can be put on a 15-minute user timer
 (`watch-season.timer` → `watch-season.service`) for a machine that wants its own
 comparison of every source; `systemctl --user disable --now watch-season.timer`
 returns that half to manual, and the watch keeps deciding either way.
@@ -951,7 +1052,7 @@ from then on the loop keeps the dial on the weather on its own.
 
 ### The on-watch loop is hosted under an allowed unit name — measured, 8 Dec
 
-The loop that decides the weather on the device (`wxswapd.sh`, five minutes) is
+The loop that decides the weather on the device (`wxswapd.sh`, ten minutes) is
 started at boot by a systemd unit. Its name **cannot** be `wxswap.service`: this
 firmware's systemd loads only the names in
 `/etc/systemd/system.d/allowed-units` (read-only root, 302 names), and a unit
@@ -968,17 +1069,22 @@ while the watch's own Weather app said Rain.
 
 ### The unit is for the 5.5 watch; this one gets a PC timer instead — 11 Dec
 
-The SM-R800 is Tizen 4.0, and none of that recipe can run on it: `/` is a
-read-only dm-verity image, `/opt/etc` is not writable, there is no user systemd
-and no `cron`, `vconftool` is refused, and installing an app needs a
-root-registered certificate. So there is no boot-time hook at all — nothing runs
-as `owner` when the watch starts, with or without a unit name from the allow-list.
+The old SM-R800 engineering image was Tizen 4.0, and none of that recipe could
+run on it: `/` was a read-only dm-verity image, `/opt/etc` was not writable,
+there was no user systemd and no `cron`, `vconftool` was refused, and installing
+an app needed a root-registered certificate. On the current retail **Tizen 5.5**
+watch the user systemd does run as `owner` at boot, so `wxd.service` in
+`~/.config/systemd/user` is the boot hook (see the 26 Dec note above and
+`tools/wxswap-autostart.sh`). On a 4.0 image the PC script below is still the
+fallback.
 
-What replaces it is the PC half, which needs no root on either side:
+What replaced it was the PC half, which needs no root on either side. **26 Dec:
+the timer was removed on request** — the PC no longer checks the watch; run the
+script by hand only when the loop has to be started again:
 
 ```sh
-tools/wxswap-timer.sh install    # user timer, every 20 s
-sh tools/wxswap-keepalive.sh     # or run once by hand
+tools/wxswap-timer.sh remove     # already done: no PC timer
+sh tools/wxswap-keepalive.sh     # start/repair the watch loop once, by hand
 ```
 
 `tools/wxswap-keepalive.sh` is cheap by design: `sdb devices`, and when the watch

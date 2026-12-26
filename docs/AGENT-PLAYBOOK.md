@@ -315,15 +315,22 @@ and unhealthy (no loader, wrong idle provider, or the engineering process back).
 It needs the phone plugged into this PC — with the phone away, nothing repairs
 itself.
 
-**The weather loop is not part of that repair, and on a no-root watch it needs
-its own half.** The SM-R800 (Tizen 4.0) has no writable boot path, so
-`tools/wxswap-install.sh`'s unit cannot run there and nothing starts `wxswapd`
-at boot. `tools/wxswap-timer.sh install` adds a second user timer
-(`wxswap-keepalive.timer`, 20 s) that runs `tools/wxswap-keepalive.sh`: start the
-loop if `ps` cannot see it, push changed scripts first, silent when healthy. It
-covers the reboot as soon as sdb answers again; `tools/watch-apply.sh` calls the
-same script, so the documented post-reboot apply restores the face **and** the
-loop. Neither needs root.
+**The weather loop starts itself at boot on retail Tizen 5.5.** The watch runs
+a systemd user manager as `owner` (`user@5001`) from boot and loads services
+from `~/.config/systemd/user` on writable `/opt`. `tools/wxswap-autostart.sh`
+installs `wxd.service` there (runs `/opt/usr/media/wc/wxswapd.sh`, restarts on
+failure); no root, no PC, no signature check. Verified 26 Dec: the service
+started wxd, read the Samsung weather DB, and a touched DB logged
+`change: wxswap` in ~2 s. **The PC keepalive timer stays removed on request**;
+`tools/wxswap-keepalive.sh` is only for pushing changed scripts or restarting
+the service by hand (`tools/watch-apply.sh` also calls it). On the watch,
+`wxswapd.sh` is only a launcher for `bin/wxd` (inotify file-change wait, no
+60 s polling; safety pass every hour). Custom TPKs still cannot install
+(`Check certificate error [-12]`, sub-code `<-32>` — the VD distributor chain
+is untrusted here and Tizen test certs expired in 2022), so the face stays
+Samsung's stock engine and runs no code by itself. The old 4.0 engineering
+watch had no user systemd; there the PC script or a manual start is still the
+fallback.
 
 **It must never fight a face you picked.** The rule the script encodes:
 
@@ -1193,7 +1200,7 @@ Fix, applied and verified on the device:
 
 1. `/var/lib/connman/<service>/settings`: `IPv6.method=off` for this hotspot, so
    the dead IPv6 resolvers are not the service's only nameservers.
-2. `/etc` is read-only, so append `FallbackNameservers = 192.0.2.1,1.1.1.1`
+2. `/etc` is read-only, so append `FallbackNameservers = <your-hotspot-gateway>,1.1.1.1`
    to a copy of `/etc/connman/main.conf` under `/opt/usr/media` and bind-mount it
    over the original (same pattern as `tools/watch-trust.sh`).
 3. `systemctl restart connman`.

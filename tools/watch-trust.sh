@@ -71,7 +71,7 @@ if [ ! -f "$W/dist3.p12" ]; then
     # signature means pkgmgr does not have to find it in its system store to build
     # the chain, which is what kept failing before.
     openssl pkcs12 -export -legacy -inkey leaf.key -in leaf.pem -certfile chain3.pem \
-      -out dist3.p12 -passout pass:matrixlocal -name matrix 2>/dev/null
+      -out dist3.p12 -passout pass:${TIZEN_DIST_PASSWORD:-localdev} -name localwatch 2>/dev/null
   )
   echo "minted local distributor identity in $W"
 fi

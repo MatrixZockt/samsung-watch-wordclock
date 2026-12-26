@@ -175,22 +175,66 @@ watch_city() {
   '
 }
 
-# Place name -> "lat|lon|resolved name", cached per name and remembering
-# where the name came from, so --status can say it. One geocode per place, then
-# every 15-minute tick is local work.
+# The state/region that goes with the current town ("Ticino", "North Carolina"
+# ...), read like watch_city: the names come before CITY_LOC.
+watch_state() {
+  f=/opt/usr/apps/.shared/com.samsung.weather/data/db/.json.txt
+  w "grep -E '\"CITY_STATE_ENG\": \"[^\"]*\"|\"CITY_STATE\": \"[^\"]*\"|\"CITY_LOC\": \"[^\"]*\"' $f 2>/dev/null" | awk '
+    /CITY_STATE_ENG/ { sub(/.*CITY_STATE_ENG.: ./,""); sub(/\".*/,""); state=$0; next }
+    /CITY_STATE/     { if (state == "") { sub(/.*CITY_STATE.: ./,""); sub(/\".*/,""); state=$0 } next }
+    /CITY_LOC/       { if (index($0,"cityId:current") && state != "") { print state; exit } state="" }
+  '
+}
+
+# Place name + state -> "lat|lon|resolved name", cached per name+state and
+# remembering where it came from, so --status can say it. One geocode per place,
+# then every 15-minute tick is local work. The state disambiguates namesakes:
+# Open-Meteo answers "Cameron" with Cameron, Texas first (North Carolina is
+# further down), "London" with the UK first (Ontario second), "Paris" with
+# France first (Texas second). count=10 gives the candidates; the one whose
+# admin1 matches the watch's state wins, else the first result stays.
 geocode() {
   pc=tmp/season-place.txt
-  if [ -f "$pc" ] && [ "$(cut -d'|' -f1 "$pc")" = "$1" ]; then
+  key="$1"
+  [ -n "${2:-}" ] && key="$1, $2"
+  if [ -f "$pc" ] && [ "$(cut -d'|' -f1 "$pc")" = "$key" ]; then
     cut -d'|' -f2-4 "$pc"
     return 0
   fi
   q="$(python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1" 2>/dev/null)"
   [ -n "$q" ] || return 1
-  g="$(timeout 12 curl -s "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=1&language=en&format=json" 2>/dev/null)"
-  gl="$(printf '%s' "$g" | python3 -c 'import json,sys; r=json.load(sys.stdin).get("results") or []; print("%s|%s|%s" % (r[0]["latitude"], r[0]["longitude"], r[0]["name"]) if r else "")' 2>/dev/null)"
+  g="$(timeout 12 curl -s "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=10&language=en&format=json" 2>/dev/null)"
+  gl="$(printf '%s' "$g" | python3 -c '
+import json, re, sys, unicodedata
+state = sys.argv[1]
+def norm(s):
+    s = (s or "").lower().replace("ß", "ss")
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    s = s.replace("ø", "o")
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    for p in ("the ", "canton of ", "canton ", "province of ", "province ", "region ", "department "):
+        if s.startswith(p):
+            s = s[len(p):].strip()
+    return s
+try:
+    r = json.load(sys.stdin).get("results") or []
+except Exception:
+    r = []
+if not r:
+    raise SystemExit
+pick = r[0]
+want = norm(state)
+if want:
+    for c in r:
+        a = norm(c.get("admin1") or "")
+        if a and (a == want or want in a or a in want):
+            pick = c
+            break
+print("%s|%s|%s" % (pick["latitude"], pick["longitude"], pick["name"]))
+' "$2" 2>/dev/null)"
   [ -n "$gl" ] || return 1
   mkdir -p tmp
-  printf '%s|%s|%s\n' "$1" "$gl" "${2:-}" > "$pc"
+  printf '%s|%s|%s|%s\n' "$key" "$gl" "${3:-}" > "$pc"
   printf '%s\n' "$gl"
 }
 
@@ -217,7 +261,7 @@ pc_reading() {
   # WC_PLACE is the friendly form of the pin: a town name, geocoded once and
   # cached, so "wherever I am" is a one-line edit rather than two decimals.
   if { [ -z "$lat" ] || [ -z "$lon" ]; } && [ -n "${WC_PLACE:-}" ]; then
-    if gl="$(geocode "$WC_PLACE" "WC_PLACE") "; then
+    if gl="$(geocode "$WC_PLACE" "" "WC_PLACE") "; then
       lat="$(printf '%s' "$gl" | cut -d'|' -f1)"
       lon="$(printf '%s' "$gl" | cut -d'|' -f2)"
       echo "(source: WC_PLACE \"$WC_PLACE\" = $(printf '%s' "$gl" | cut -d'|' -f3))" >&2
@@ -235,13 +279,14 @@ pc_reading() {
   # city changes, and the dial follows on the next 15-minute tick.
   if [ -z "$lat" ] || [ -z "$lon" ]; then
     city="$(watch_city)"
+    wstate="$(watch_state)"
     if [ -n "$city" ]; then
-      if gl="$(geocode "$city" "the watch's Weather app")"; then
+      if gl="$(geocode "$city" "$wstate" "the watch's Weather app")"; then
         lat="$(printf '%s' "$gl" | cut -d'|' -f1)"
         lon="$(printf '%s' "$gl" | cut -d'|' -f2)"
-        echo "(source: watch Weather app \"$city\" = $(printf '%s' "$gl" | cut -d'|' -f3))" >&2
+        echo "(source: watch Weather app \"$city${wstate:+, $wstate}\" = $(printf '%s' "$gl" | cut -d'|' -f3))" >&2
       else
-        echo "(watch Weather app city \"$city\" did not geocode; falling back)" >&2
+        echo "(watch Weather app city \"$city${wstate:+, $wstate}\" did not geocode; falling back)" >&2
       fi
     fi
   fi
@@ -359,13 +404,10 @@ PY
 # The watch decides and swaps for itself (wxswap.sh, wxswapd.sh) so the dial
 # follows the weather while this PC cannot reach it at all -- which is most of
 # the time, because a suspended watch answers nothing on 26101. On the Tizen 5.5
-# watch the systemd unit tools/wxswap-install.sh installs starts it at boot; on
-# the SM-R800 (Tizen 4.0) nothing runs at boot and there is no root, so
-# tools/wxswap-keepalive.sh on a 20 s user timer (tools/wxswap-timer.sh install)
-# is what brings it back after a reboot. This function is the belt to that brace:
-# it pushes a changed script and starts a stray loop only when no unit is active,
-# which is what either watch needs after a reboot or a removed unit. A no-op
-# when healthy.
+# watch the user systemd service (tools/wxswap-autostart.sh) starts it at boot;
+# this function pushes changed files and restarts that service, falling back to
+# a manual setsid start only on the old Tizen 4.0 image (no user systemd). A
+# no-op when healthy.
 ensure_watch_runner() {
   pushed=0
   # Compare CONTENT, not existence: the on-watch script is the one that decides
@@ -382,6 +424,36 @@ ensure_watch_runner() {
       pushed=1
     fi
   done
+  # wxd (tools/wxd.c) waits for the phone-fed weather file with inotify;
+  # wxswapd.sh hands over to it when it is there.
+  L="$(md5sum tools/bin/wxd 2>/dev/null | awk '{print $1}')"
+  R="$(w "md5sum $ART/bin/wxd 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$L" ] && [ "$L" != "$R" ]; then
+    say "(wxd on the watch differs from the repo -- pushing)"
+    w "mkdir -p $ART/bin" >/dev/null 2>&1
+    "$SDB" -s "$DEV" push tools/bin/wxd "$ART/bin/wxd" >/dev/null 2>&1 || return 0
+    w "chmod 755 $ART/bin/wxd" >/dev/null
+    pushed=1
+  fi
+  # TLS roots for the Open-Meteo fallback (used only when the watch's own
+  # Samsung Weather entry is stale or missing). Must live at $ART/ca-bundle.pem
+  # on a watch without the optional org.matrix.wx weather app.
+  if [ -f watch-apps/weather/res/ca-bundle.pem ]; then
+    L="$(md5sum watch-apps/weather/res/ca-bundle.pem 2>/dev/null | awk '{print $1}')"
+    R="$(w "md5sum $ART/ca-bundle.pem 2>/dev/null" | awk '{print $1}')"
+    if [ -n "$L" ] && [ "$L" != "$R" ]; then
+      "$SDB" -s "$DEV" push watch-apps/weather/res/ca-bundle.pem "$ART/ca-bundle.pem" >/dev/null 2>&1 || true
+    fi
+  fi
+  # 5.5: the loop is the systemd user service (tools/wxswap-autostart.sh).
+  # Restart that service when files changed or it is not active.
+  USR="export XDG_RUNTIME_DIR=/run/user/\$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u)/bus;"
+  if [ "$(w "$USR systemctl --user is-enabled wxd.service 2>/dev/null")" = enabled ]; then
+    if [ "$pushed" = 1 ] || [ "$(w "$USR systemctl --user is-active wxd.service 2>/dev/null")" != active ]; then
+      w "$USR systemctl --user restart wxd.service" >/dev/null 2>&1
+    fi
+    return 0
+  fi
   # A running loop keeps the copy of wxswap.sh it reads each tick, so a changed
   # wxswapd.sh only takes effect on a restart.
   UNITNAME="$(w "cat $ART/.unit 2>/dev/null" | head -1)"
@@ -460,32 +532,27 @@ wind_reading() {
 want() {
   month="$(date +%-m)"
   tmp=""; code=""; when=""
-  # 1. THE WATCH'S OWN WEATHER APP, because that is the forecast the user is
-  # looking at. Whatever it says wins, at the place the watch resolved itself:
-  #   snow/rain fall, fog mists over (freezing fog is still fog), below zero
-  #   ices the pane whether or not the sky is cloudy, cloud drifts, sun petals.
-  # A -1 "Cloudy" morning is therefore frost -- not the model's fog (6 Dec), and
-  # not drifting clouds either.
+  # 1. THE PHONE'S WEATHER: the watch's Samsung Weather app entry for the
+  # current city (cityId:current), while its own stamp is under 3 h old.
+  # Temperature and text are enough: snow/rain fall, fog mists over, below one
+  # degree ices the pane, cloud drifts, sun petals. This is the sky the phone
+  # shows, and on the watch it needs no Wi-Fi fetch at all (26 Dec).
+  now="$(date +%s)"
   wl="$(watch_reading 2>/dev/null)"
   if [ -n "$wl" ]; then
     wtmp="$(printf '%s' "$wl" | awk '{print $1}')"
     wcat="$(printf '%s' "$wl" | awk '{print $2}')"
     wwhen="$(printf '%s' "$wl" | awk '{print $3}')"
     wtext="$(printf '%s' "$wl" | awk '{print $4}' | tr '_' ' ')"
-    noww="$(date +%s)"
     wfresh=0
-    case "${wwhen:-}" in ''|*[!0-9]*) ;; *) [ $((noww - wwhen)) -lt 10800 ] && wfresh=1 ;; esac
+    case "${wwhen:-}" in ''|*[!0-9]*) ;; *) [ $((now - wwhen)) -lt 10800 ] && wfresh=1 ;; esac
     if [ "$wfresh" = 1 ]; then
-      echo "(source: the watch's Weather app -- $wtmp C, \"$wtext\", updated $(( (noww - wwhen) / 60 )) min ago)" >&2
+      echo "(source: the watch's Weather app -- $wtmp C, \"$wtext\", updated $(( (now - wwhen) / 60 )) min ago)" >&2
       case "$wcat" in
         snow) echo "snow 0 0"; return ;;
         rain) echo "rain 0 0"; return ;;
         fog)  echo "clear 0 1"; return ;;
       esac
-      # Nothing is falling: below ONE degree the pane ices over, whatever the
-      # app calls the sky -- an overcast at 0.4 C is ice, not drifting cloud.
-      # Below one and not below zero: a threshold at zero made the strip look
-      # like it followed the hour (cold at night, mild by day), not the number.
       case "${wtmp:-}" in
         ''|*[!0-9.-]*) ;;
         *) [ "$(awk -v t="$wtmp" 'BEGIN { print (t < 1) ? 1 : 0 }')" = 1 ] \
@@ -493,15 +560,14 @@ want() {
       esac
       case "$wcat" in
         clouds) echo "clouds 0 0"; return ;;
-        # Above freezing and sunny: petals. No wind state here on purpose: the
-        # same rule runs on the watch (wxswap.sh) from the app's own numbers,
-        # and the two must never disagree -- a gust band read from a differently
-        # scaled windspeed would make the dial flip every tick.
         clear) echo "blossom 0 0"; return ;;
       esac
     fi
   fi
-  # 2. Open-Meteo, when the watch's own app has no usable entry.
+
+  # 2. FALLBACK: the sky itself from Open-Meteo at the phone's location (the
+  # watch's Weather app town, geocoded in pc_reading), or the wx cache. Used
+  # only when the phone's entry is stale or missing.
   line="$(w "cat /opt/usr/apps/org.matrix.wx/data/cache.txt 2>/dev/null" | head -1)"
   from_wx=0
   if [ -z "$line" ]; then
@@ -530,7 +596,6 @@ want() {
       soggy="$(printf '%s' "$line" | awk '{print $7}')"
     fi
   fi
-  now="$(date +%s)"
   fresh=0
   case "${when:-}" in ''|*[!0-9]*) ;; *) [ $((now - when)) -lt 21600 ] && fresh=1 ;; esac
 
@@ -555,9 +620,10 @@ want() {
     # RAIN HAS TO BE FALLING. A 6x code is the model's 15-minute bin, not a
     # measurement: on 3 Dec it reported 61 at 6.1 C over 0.0 mm of precipitation
     # and 26.7 km of visibility -- no rain anywhere near -- and the dial still
-    # poured. So a rain code with nothing measured and the air still clear is
-    # not rain; it falls through to the rules below (frost first, then cloud),
-    # because an overcast at -2 is a frosted pane and not a grey sky.
+    # poured. So a rain code over 0.0 mm in DRY air (>= 20 km) is not rain; it
+    # falls through to the rules below (frost first, then cloud). Under murk
+    # it IS rain: 21 Dec, code 61 over 0.0 mm at 15.6 km, raining outside, and
+    # the old 8 km cut showed clouds.
     rain_code=0
     case "${code:-}" in
       51|52|53|54|55|56|57|61|62|63|64|65|66|67|80|81|82|95|96|99) rain_code=1 ;;
@@ -566,7 +632,7 @@ want() {
       case "${precip:-}" in
         ''|*[!0-9.]*) echo "rain 0 0"; return ;;
         *) [ "$(awk -v p="$precip" -v v="${vis:-0}" \
-                  'BEGIN { print (p > 0 || v < 8000) ? 1 : 0 }')" = 1 ] \
+                  'BEGIN { print (p > 0 || v < 20000) ? 1 : 0 }')" = 1 ] \
              && { echo "rain 0 0"; return; } ;;
       esac
     fi
@@ -663,9 +729,13 @@ if [ -n "${REFRESH:-}" ]; then
   FOG_WANT="$FOG_NOW"
 fi
 
-RES="$(want)"
-[ -n "${REFRESH:-}" ] || WISH="$(printf '%s' "$RES" | awk '{print $1}')"
-[ -n "${REFRESH:-}" ] || FOG_WANT="$(printf '%s' "$RES" | awk '{print $3}')"
+# --refresh only re-copies the strip the dial already shows; it must not fetch
+# weather (or wait on the network) just to put the same art back.
+if [ -z "${REFRESH:-}" ]; then
+  RES="$(want)"
+  WISH="$(printf '%s' "$RES" | awk '{print $1}')"
+  FOG_WANT="$(printf '%s' "$RES" | awk '{print $3}')"
+fi
 [ -n "${WISH:-}" ] || WISH=blossom
 [ -n "${FOG_WANT:-}" ] || FOG_WANT=0
 if [ -n "${FORCE:-}" ]; then

@@ -5,30 +5,24 @@
 #   tools/wxswap-keepalive.sh --force   # restart it (pick up a changed script)
 #   tools/wxswap-keepalive.sh --status  # say what is up, change nothing
 #
-# WHY THIS IS A PC SCRIPT
+# ON TIZEN 5.5 IT STARTS ITSELF AT BOOT
 #
-# The loop (wxswapd.sh) is what keeps the dial on the right weather while this PC
-# is away, and it dies with the watch at every reboot. The watch cannot bring it
-# back by itself: on this SM-R800 (Tizen 4.0) the root filesystem is read-only,
-# /opt/etc is not writable, there is no user systemd, no cron, and an app needs a
-# root-registered certificate to install -- so nothing runs as `owner` at boot.
-# tools/wxswap-install.sh's unit recipe is for the 5.5 device, not this one; see
-# docs/AGENT-PLAYBOOK.md, "6.9 Anything at all, after a reboot".
+# The watch runs a systemd user manager for owner from boot, and reads service
+# files from ~/.config/systemd/user (on /opt, writable, no signature check).
+# tools/wxswap-autostart.sh installs wxd.service there, so the loop (wxswapd.sh)
+# starts by itself after a reboot with no PC and no root.
 #
-# So the restart comes from here: a user-level systemd timer
-# (tools/wxswap-timer.sh install) runs this every 20 s. It exits in well under a
-# second when the loop is alive, and does nothing at all when the watch is off or
-# unreachable. A reboot is noticed as "sdb answers, but no wxswapd in ps".
+# This script now only pushes changed scripts and restarts that service (or, on
+# the old 4.0 eng watch with no user systemd, starts the loop by hand). The PC
+# keepalive timer was removed on 26 Dec; nothing here is needed at boot.
 #
 # TWO THINGS TO KNOW
 #
 #   * A watch reboot also drops sdb's trust, and only a human can accept the new
-#     Allow prompt. The cached address is probed here every tick, and
-#     tools/watch-connect.sh is run at most once every 10 min, so the loop comes
-#     back on its own as soon as that tap happens.
-#   * Nothing on this firmware starts the loop while the watch is away from this
-#     PC. If the watch reboots with the PC off, the dial keeps its last strip
-#     until the two meet again -- that limit is the firmware's, not the timer's.
+#     Allow prompt. That tap is only needed for this PC to connect again -- the
+#     watch's own wxd.service starts without it.
+#   * A watch that is away from this PC still runs the loop; this script is not
+#     the boot hook any more.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -52,6 +46,9 @@ case "${1:-}" in
 esac
 
 state() { timeout 20 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
+svc_state() {
+  state "export XDG_RUNTIME_DIR=/run/user/\$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/\$(id -u)/bus; $1"
+}
 
 # A session that is already authorised is the cheap case: the timer must not run
 # the whole discovery chain (ARP sweep, nmap) every 20 s. Only when sdb has no
@@ -83,7 +80,12 @@ find_device() {
 # Is the loop in ps? The PID file alone is not enough: a reboot reuses PIDs, and
 # `kill -0` on a recycled number would claim the loop is up forever.
 loop_pid() {
-  state "ps -ef | grep '[w]xswapd.sh' | awk '{print \$2}' | head -1" \
+  # A user-service process carries another Smack label, so the shell's ps does
+  # not list it; ask systemd for its MainPID first (0 / empty means not active).
+  P="$(svc_state "systemctl --user show wxd.service -p MainPID --value 2>/dev/null" \
+    | tr -d '\r' | awk '/^[1-9][0-9]*$/ {print; exit}')"
+  if [ -n "$P" ]; then printf '%s\n' "$P"; return; fi
+  state "ps -ef | grep -E '[w]xd|[w]xswapd.sh' | awk '{print \$2}' | head -1" \
     | awk '/^[0-9]+$/ {print; exit}'
 }
 
@@ -98,6 +100,8 @@ if [ "$FORCE" = 2 ]; then
   else
     echo "loop: not running on $DEV"
   fi
+  S="$(svc_state "systemctl --user is-enabled wxd.service 2>/dev/null; systemctl --user is-active wxd.service 2>/dev/null" | tr '\n' ' ')"
+  case "$S" in *enabled*|*active*) echo "service wxd.service: $S" ;; esac
   exit 0
 fi
 
@@ -120,9 +124,52 @@ for f in wxswap.sh wxswapd.sh; do
     pushed=1
   fi
 done
+# wxd (tools/wxd.c) waits for the phone-fed weather file with inotify instead
+# of polling; wxswapd.sh hands over to it.
+if [ -f tools/bin/wxd ]; then
+  L="$(md5sum tools/bin/wxd 2>/dev/null | awk '{print $1}')"
+  R="$(state "md5sum $ART/bin/wxd 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$L" ] && [ "$L" != "$R" ]; then
+    say "pushing wxd to $ART/bin"
+    state "mkdir -p $ART/bin" >/dev/null 2>&1
+    "$SDB" -s "$DEV" push tools/bin/wxd "$ART/bin/wxd" >/dev/null 2>&1 || { say "push failed: wxd"; exit 1; }
+    state "chmod 755 $ART/bin/wxd" >/dev/null
+    pushed=1
+  fi
+fi
+# btcl (tools/btcl.c) reports adapter state and whether a bonded phone is
+# connected; wxswap.sh uses it to keep the Wi-Fi fallback off while a phone is
+# linked over Bluetooth.
+if [ -f tools/bin/btcl ]; then
+  L="$(md5sum tools/bin/btcl 2>/dev/null | awk '{print $1}')"
+  R="$(state "md5sum $ART/bin/btcl 2>/dev/null" | awk '{print $1}')"
+  if [ -n "$L" ] && [ "$L" != "$R" ]; then
+    say "pushing btcl to $ART/bin"
+    state "mkdir -p $ART/bin" >/dev/null 2>&1
+    "$SDB" -s "$DEV" push tools/bin/btcl "$ART/bin/btcl" >/dev/null 2>&1 || { say "push failed: btcl"; exit 1; }
+    state "chmod 755 $ART/bin/btcl" >/dev/null
+    pushed=1
+  fi
+fi
 
 if [ -n "$RUNNING" ] && [ "$FORCE" = 0 ] && [ "$pushed" = 0 ]; then
   exit 0                                    # healthy: no output, nothing done
+fi
+
+# 5.5: the loop is a systemd user service, so restart it there instead of
+# killing and re-launching by hand.
+if [ "$(svc_state "systemctl --user is-enabled wxd.service 2>/dev/null")" = enabled ]; then
+  say "restarting wxd.service on $DEV"
+  svc_state "systemctl --user restart wxd.service" >/dev/null
+  sleep 2
+  RUNNING="$(loop_pid)"
+  if [ -n "$RUNNING" ]; then
+    say "started the loop (pid $RUNNING) -- wxd.service"
+    : > "$STAMP"
+    exit 0
+  fi
+  say "could not start wxd.service; see $ART/.wxswapd.log on the watch"
+  exit 1
 fi
 
 # A running loop keeps the wxswapd.sh it started with, so a changed script needs

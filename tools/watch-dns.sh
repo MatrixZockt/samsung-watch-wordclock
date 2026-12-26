@@ -30,6 +30,7 @@ w() { timeout 60 sdb -s "$DEV" shell "$@" 2>&1 | tr -d '\r'; }
 [ "$(w 'id -u')" = "0" ] || { w 'root on' >/dev/null; sleep 2; }
 [ "$(w 'id -u')" = "0" ] || { echo "sdb root is not available" >&2; exit 1; }
 
+FALLBACK_DNS="${FALLBACK_DNS:-1.1.1.1}"
 SRC=/opt/usr/media/wx-connman-main.conf
 MOUNTED="$(w "grep -c '^FallbackNameservers' /etc/connman/main.conf")"
 
@@ -45,7 +46,7 @@ fi
 if ! w "test -s $SRC"; then
     w "cp /etc/connman/main.conf $SRC" >/dev/null
 fi
-w "grep -q '^FallbackNameservers' $SRC || printf '\nFallbackNameservers = 192.0.2.1,1.1.1.1\n' >> $SRC" >/dev/null
+w "grep -q '^FallbackNameservers' $SRC || printf '\nFallbackNameservers = $FALLBACK_DNS\n' >> $SRC" >/dev/null
 
 # 2. bind-mount it over the read-only original (idempotent)
 if [ "${MOUNTED:-0}" -gt 0 ]; then

@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # Put the word clock into the `u6` watch-face slot on Tizen 5.5 (retail firmware).
 #
-#   tools/face-install-5.5.sh            # install / re-install
-#   tools/face-install-5.5.sh --check    # verify only, change nothing
-#   tools/face-install-5.5.sh --slot u1  # use a different slot (see SLOTS below)
+#   tools/face-install-5.5.sh               # install / re-install
+#   tools/face-install-5.5.sh --ip 1.2.3.4 # connect to this watch over Wi-Fi first
+#   tools/face-install-5.5.sh --check       # verify only, change nothing
+#   tools/face-install-5.5.sh --slot u1     # use a different slot (see SLOTS below)
+#
+# The watch must be reachable with sdb (<watch-ip>:26101) and the Allow prompt
+# accepted. If it is not connected yet, pass --ip to connect, or run
+# `sdb connect <watch-ip>:26101` yourself before this script.
+# Also installs wxd.service, the small updater that starts at boot and changes
+# the sky strip when the phone's weather changes (no PC needed after install).
 #
 # Then pick the face once on the watch: Settings -> Watch faces -> "Large".
 # The selection lives in vconf, which this firmware refuses us (see below), so
@@ -47,20 +54,49 @@ ART_HOST="wordclock/theme/out/com.matrixzockt.wordclock"
 ART_DEV="/opt/usr/media/wc"                  # writable, no spaces, survives reboot
 DATA="/opt/usr/apps/com.samsung.watchface/shared/data/watchlist"
 CHECK=0
+WATCH_IP=""
 
 say() { printf '%s\n' "$*"; }
+usage() { say "usage: $0 [--check] [--ip <watch-ip>] [--slot <pkgid>]"; }
 
-case "${1:-}" in
-  --check) CHECK=1 ;;
-  --slot)  SLOT="$2"; SHELL_NAME="$(printf '%s' "$2" | sed 's/.*-//' | tr 'a-z' 'A-Z')" ;;
-  "") ;;
-  -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) say "usage: $0 [--check] [--slot <pkgid>]"; exit 2 ;;
-esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) CHECK=1 ;;
+    --slot)  [ $# -ge 2 ] || { usage; exit 2; }; SLOT="$2"; SHELL_NAME="$(printf '%s' "$2" | sed 's/.*-//' | tr 'a-z' 'A-Z')"; shift ;;
+    --slot=*) SLOT="${1#*=}"; SHELL_NAME="$(printf '%s' "$SLOT" | sed 's/.*-//' | tr 'a-z' 'A-Z')" ;;
+    --ip)    [ $# -ge 2 ] || { usage; exit 2; }; WATCH_IP="$2"; shift ;;
+    --ip=*)  WATCH_IP="${1#*=}" ;;
+    -h|--help) awk 'NR>1 && /^#/ {sub(/^# ?/,""); print; next} NR>1 {exit}' "$0"; exit 0 ;;
+    -*) usage; exit 2 ;;
+    *) WATCH_IP="$1" ;;
+  esac
+  shift
+done
 
 SDB="$(command -v sdb 2>/dev/null || echo "$HOME/.local/bin/sdb")"
+SDB_PORT="${SDB_PORT:-26101}"
+# A cached address from tools/watch-connect.sh is a safe default for --ip.
+if [ -z "$WATCH_IP" ] && [ -f .watch-ip ]; then WATCH_IP="$(head -1 .watch-ip 2>/dev/null)"; fi
 DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
-[ -n "${DEV:-}" ] || { say "no watch on sdb. After a reboot: tools/watch-connect.sh"; exit 1; }
+if [ -z "${DEV:-}" ] && [ -n "${WATCH_IP:-}" ]; then
+  say "connecting to $WATCH_IP:$SDB_PORT ..."
+  "$SDB" connect "$WATCH_IP:$SDB_PORT" >/dev/null 2>&1 || true
+  i=0
+  while [ $i -lt 8 ]; do
+    sleep 2
+    DEV="$("$SDB" devices 2>/dev/null | awk '$2 == "device" {print $1; exit}')"
+    [ -n "${DEV:-}" ] && break
+    i=$((i + 1))
+  done
+fi
+if [ -z "${DEV:-}" ]; then
+  say "No watch is connected to sdb."
+  say "  1. On the watch: Settings -> About watch -> Software, tap Software version 5 times (Developer mode)."
+  say "  2. Turn Debugging ON and note the IP address the watch shows."
+  say "  3. Run: sdb connect <watch-ip>:$SDB_PORT   and tap Allow on the watch."
+  say "  4. Run this script again (or pass the IP: $0 $WATCH_IP)."
+  exit 1
+fi
 
 w() { timeout 60 "$SDB" -s "$DEV" shell "$1" 2>&1 | tr -d '\r'; }
 # The art is 6.5k files now (the fog strips are 300 frames and the falling
@@ -156,7 +192,17 @@ wl "mkdir -p $ART_DEV/.face && cp $W/watchface.xml $W/${SLOT}_result.xml $W/${SL
 #    is exactly what happened: the watch went back to blossoms and season.sh
 #    reported "no change". Re-apply whatever the stamps say.
 HERE="$(cd "$(dirname "$0")" && pwd)"
-[ -x "$HERE/season.sh" ] && { "$HERE/season.sh" --refresh || say "WARNING: live strip/overlays not re-applied"; }
+# Weather loop at boot: Tizen 5.5 starts wxd.service as the owner user, with no
+# PC, no root and no signature. It also pushes the scripts, wxd and the TLS
+# bundle the updater needs.
+if [ -f "$HERE/wxswap-autostart.sh" ]; then
+  say "installing weather auto-start (wxd.service)"
+  sh "$HERE/wxswap-autostart.sh" install || say "WARNING: weather auto-start not installed -- the face still works; run: sh tools/wxswap-autostart.sh"
+fi
+function refresh_live() { timeout 240 sh "$HERE/season.sh" --refresh; }
+if [ -f "$HERE/season.sh" ]; then
+  refresh_live || say "WARNING: live strip/overlays not re-applied"
+fi
 
 verify || exit 1
 say ""

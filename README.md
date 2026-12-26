@@ -1,97 +1,178 @@
-# Samsung Watch JB — Gear S3 word clock
+# Word clock for the Samsung Gear S3 (SM-R800)
 
-A Japanese-minimalist word clock face for the Samsung Gear S3 (SM-R800) on
-combination firmware `FT40_R800XXU1ARI2`: 改善 stacked down the left edge,
-`IT IS` with a thin rule beneath it, then the hour and the exact minute as
-words (`ONE FORTY TWO`).
+A Japanese-minimalist word clock watch face for the Samsung Gear S3 on retail
+Tizen 5.5. It shows 改善 stacked on the left, `IT IS` with a thin rule, then the
+hour and the exact minute as words (`ONE FORTY TWO`).
 
-It installs as a **normal, switchable watch face**: it shows up in
-Settings → Watch faces with our dial as its thumbnail, and every stock face
-stays selectable next to it. The face is **data grafted into Samsung's own
-engine** — no rootfs writes, no dm-verity changes, nothing irreversible. A few
-`mount --bind`s and a copy of an XML file; a reboot puts the watch back to stock.
+The background strip moves with the weather sent to the watch by the paired
+phone: petals in clear sky, clouds, rain, snow, wind, fog, or an iced pane below
+1 °C. After a one-time install, no PC is needed. The face changes by itself, and
+the updater starts by itself when the watch boots.
 
-## Quick start
+![face preview](wordclock/theme/out/com.matrixzockt.wordclock/preview_check.jpg)
 
-```sh
-tools/watch-restore.sh      # after a reboot: find the watch via the phone and re-apply
-tools/watch-apply.sh        # re-apply when sdb is already connected
+## Tested on
 
-tools/watch-repair-timer.sh install   # once: repair automatically, every 5 s
-tools/watch-repair.sh                 # or do the same check by hand
-```
+- Watch: Samsung Gear S3 (SM-R800), retail firmware **Tizen 5.5.0.2**
+  (`R800XXU1GWE2`).
+- Install needs **no root** and **no Tizen certificate**. Nothing is written to
+  the read-only system partition. All files live under `/opt/usr/media` and the
+  writable watch-face data folder; the files survive a reboot.
+- The face uses the stock **"Large"** watch-face slot
+  (`com.samsung.watchface-galileo-u6`). It appears in the watch-face picker
+  under that stock name. Its small picker thumbnail stays Samsung's stock
+  picture. All other stock faces stay selectable.
+- The firmware is old and the watch has no USB data port. Use Wi-Fi debugging.
 
-The watch's root filesystem is read-only and cannot be remounted, so the face is
-re-applied rather than installed: after a reboot it falls back to the stock dial
-and the firmware's engineering clock. One of the commands above puts it back
-(~30 s). With the timer installed, that happens on its own within about half a
-minute of the watch booting — as long as the phone is plugged into this PC
-(the watch is only reachable through it).
+## What you need
 
-One thing does run at boot: the sound guard that keeps the watch silent whenever
-it is set to vibrate or silent (see [docs/WATCH-APPS.md](docs/WATCH-APPS.md)). It
-lives under `/opt`, and the firmware's systemd loads it because it is named after
-one of the unit names the firmware allows — `/etc/systemd/system.d/allowed-units`
-is on the read-only root, so a unit with a new name loads as `denied`.
+1. A Gear S3 (SM-R800) on Tizen 5.5 with **Developer mode** and **Debugging**
+   turned on:
+   - On the watch: **Settings → About watch → Software**. Tap **Software
+     version** about 5 times to turn on Developer mode.
+   - Turn **Debugging** on. The watch shows its IP address.
+   - The watch and your computer must be on the same Wi-Fi network.
+2. **Samsung `sdb`** on your computer (from Tizen Studio, or the standalone
+   SDB tool). Test it with `sdb version`.
+3. This repository, downloaded or cloned.
 
-**Start here:** **[docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md)** — connecting,
-the engine's model, the install steps, how to read the watch's own logs to know
-whether a face actually rendered, the full failure catalogue, and how to build
-the next face from scratch.
-
-**[docs/WATCHFACE.md](docs/WATCHFACE.md)** is the deeper reference for this
-particular face: layout constants, the 10-second iteration loop, per-trap detail.
-
-## No secrets here
-
-Nothing machine-specific is committed. Addresses, hotspot credentials and MAC
-addresses come from `.env.local`, which is gitignored:
+## Install in two commands
 
 ```sh
-cp .env.example .env.local && $EDITOR .env.local
+sdb connect <watch-ip>:26101
+sh tools/face-install-5.5.sh
 ```
 
-## What is here
+When the watch asks **Allow**, tap **Allow** and keep the face screen open until
+the command ends. If `sdb connect` says it failed, wake the watch and try again.
 
-| path | what |
+The installer does these steps:
+
+1. Copies the face art and XML into the stock "Large" slot.
+2. Installs a small weather updater (`wxd.service`) that runs as the watch user
+   and starts at boot. It also copies its scripts and TLS bundle to the watch.
+3. Checks the files on the watch with checksums.
+
+If you prefer, pass the IP directly; the script connects for you:
+
+```sh
+sh tools/face-install-5.5.sh --ip <watch-ip>
+```
+
+Then **pick the face once** on the watch:
+**Settings → Watch faces → Large**.
+
+That one tap is needed because the watch's firmware does not let a computer
+change the selected face in its settings database.
+
+To check an install without changing anything:
+
+```sh
+sh tools/face-install-5.5.sh --check
+```
+
+## After install
+
+The face keeps working after the watch reboots. The weather updater runs on the
+watch:
+
+- It reads the **Samsung Weather** data that your paired phone writes to the
+  watch. This needs no Wi-Fi and no PC.
+- When that data is missing or old and the watch has Wi-Fi, it falls back to
+  the free Open-Meteo service.
+- It starts at boot through the watch's own user systemd manager. This was
+  checked live (enabled, active, reacts to a weather change), but a full watch
+  reboot was not re-tested after the last install. If the sky does not change
+  after a reboot, run `sh tools/wxswap-autostart.sh --status` to check it.
+
+Useful commands from a computer with sdb access:
+
+```sh
+sh tools/season.sh --status          # what the dial shows and what the weather says
+sh tools/season.sh snow              # preview a strip now
+sh tools/season.sh fog               # preview fog now
+sh tools/season.sh --refresh         # re-copy the strip the dial already shows
+sh tools/wxswap-autostart.sh --status
+```
+
+## Remove or switch back
+
+- Pick any other stock watch face: **Settings → Watch faces**. Every stock face
+  is still there.
+- Stop the weather updater at boot:
+
+  ```sh
+  sh tools/wxswap-autostart.sh --remove
+  ```
+
+- To put the word clock back later, run `sh tools/face-install-5.5.sh` again and
+  pick **Large**.
+
+## Personal data and secrets
+
+Nothing personal is committed. Wi-Fi addresses, hotspot names/passwords and MAC
+addresses are read from `.env.local`, which is ignored by git. Use the template
+if you need it:
+
+```sh
+cp .env.example .env.local
+$EDITOR .env.local
+```
+
+Most users do not need `.env.local` at all. `sdb connect <watch-ip>:26101` is
+enough for the install.
+
+## Repository layout
+
+| path | what it is |
 |---|---|
-| `wordclock/theme/gen.py` | the face generator — the single source of truth for layout |
-| `wordclock/theme/out/` | generated art: `bg.png`, `hour_00..11.png`, `mins_00..59.png`, `watchface.xml` |
-| `wordclock/design/` | mocks and photos of the face on the watch |
-| `tools/watch-restore.sh` | after a reboot: finds the watch via the phone, relays sdb, re-applies |
-| `tools/watch-repair.sh` | the same, but only when the face is actually missing; quiet when healthy |
-| `tools/watch-repair-timer.sh` | install/status/remove the 5-second user-systemd repair timer |
-| `tools/watch-relay.sh` | sdb session to the watch through the phone (`adb forward` + `nc`) |
-| `tools/watch-apply.sh` | host side: pushes the installer and runs it |
-| `tools/face-install.device.sh` | the install itself, executed on the watch |
-| `tools/quickpanel-skin.sh` | try a different quick-panel look; `off` (or a reboot) puts it back |
-| `tools/quickpanel-order.sh` | set the quick-panel tile order; restarts the panel and proves it loaded |
-| `watch-apps/` | native apps for the watch: `weather` (with widget), `music` — a phone remote with a widget, which plays no audio itself — `clock` (alarm, timer, stopwatch) and `bt` (Bluetooth: search for a phone and pair) |
-| `tools/bt-discoverable.sh` | make the watch findable by phones, and prove it survived a reboot |
-| `tools/bt-cmd.sh` | send one command to the Bluetooth app |
-| `tools/bt-cli.sh` | Bluetooth from here: adapter state, scan, bond, unpair |
-| `tools/bt-power.sh` | repair the Bluetooth power chain (rfkill, hci, bluetoothd, bt-service) and report it |
-| `tools/sound-guard.sh` | keep the watch silent while it is set to vibrate or silent: install, status, remove |
-| `tools/clock-cmd.sh` | send one action to the Clock app (relabelled so its SMACK domain can read it) |
-| `tools/wake-watch.sh` | turn the watch's panel on from here — a suspended app answers nothing |
-| `tools/touch-tap.sh` | tap the panel from here through `/dev/uinput`, the same path a finger takes |
-| `tools/clock-layout.py` | check every Clock control sits inside the round 360 px glass |
-| `tools/watch-app-catalog.sh` | list, build and install the apps; `--samples` for the SDK's wearable templates |
-| `docs/AGENT-PLAYBOOK.md` | the handover: connect, install, verify, debug, next face |
-| `docs/WATCHFACE.md` | layout + iteration detail for this face |
-| `docs/WATCH-APPS.md` | what can be installed on this watch (and what cannot), and how |
+| `tools/face-install-5.5.sh` | one-command installer for Tizen 5.5 (no root) |
+| `tools/face-guard-5.5.sh` | puts the face back if a watch customizer overwrote it |
+| `tools/wxswap-autostart.sh` | install / check / remove the boot weather updater |
+| `tools/season.sh` | weather rules and manual sky preview from a PC |
+| `tools/season-rules-test.sh` | tests for the weather rules |
+| `tools/wxswap.sh`, `tools/wxswapd.sh`, `tools/wxd.c`, `tools/bin/wxd` | on-watch weather loop (source + prebuilt binary) |
+| `tools/wxd-test.sh` | tests for the file-change trigger |
+| `tools/face-preview.py` | draws what the round panel shows, from the art |
+| `wordclock/theme/gen.py` | generator for all face art and `watchface.xml` |
+| `wordclock/theme/out/` | the generated art used by the installer (already included) |
+| `wordclock/design/` | older design mockups |
+| `watch-apps/` | optional small watch apps (weather, music, clock, Bluetooth) |
+| `docs/WATCHFACE.md` | technical reference for this face and the 5.5 slot method |
+| `docs/AGENT-PLAYBOOK.md` | long engineering notes: connect, debug, old firmware |
+| `docs/FLASH-TIZEN-5.5.md` | notes on flashing Tizen 5.5 to an SM-R800 |
+| `docs/WATCH-APPS.md` | what can be installed on this watch, and what cannot |
+| `SAFETY.md` | safety rules used during development |
 
-## Requirements
+## Other / old firmware
 
-* `sdb` on `PATH` (`~/.local/bin/sdb`), watch reachable at the address in
-  `tools/watch-connect.sh`, `sdb root on`
-* ImageMagick (`magick`), Python 3 with the `Noto Serif CJK JP` and
-  `DejaVu Sans` fonts
-* an Android phone with `adb` and a working camera, if you want to photograph
-  the screen
+The scripts `tools/watch-apply.sh`, `tools/watch-restore.sh`,
+`tools/face-install.device.sh` and the root/certificate steps in
+`docs/AGENT-PLAYBOOK.md` are for the old **Tizen 4.0 engineering combination
+firmware**. Retail Tizen 5.5 refuses root and custom app certificates. On 5.5,
+use only `tools/face-install-5.5.sh` and, if needed,
+`tools/wxswap-autostart.sh`.
 
-## Safety
+## Rebuild the art (optional)
 
-See [SAFETY.md](SAFETY.md). Nothing here writes to the root filesystem: every
-change is a bind mount, a vconf value, or a file under `/opt` (which is where the
-sound guard's systemd unit lives too).
+The generated art is already in the repository, so this is not needed to
+install. To change the design, edit `wordclock/theme/gen.py` and run:
+
+```sh
+cd wordclock/theme
+python3 gen.py
+```
+
+Requirements: Python 3, ImageMagick (`magick`), the fonts **DejaVu Sans** and
+**Noto Serif CJK JP**.
+
+## Notes
+
+- Custom `.tpk` watch-face apps cannot be installed on retail 5.5 without a
+  trusted Samsung certificate. This project does not install an app; it fills a
+  stock face slot with new art and XML.
+- Changing the colour in the stock "Large" face customizer replaces the word
+  clock with the stock Large face again. Run `sh tools/face-install-5.5.sh` to
+  put the word clock back, then pick **Large**.
+- Use at your own risk. The install only writes under `/opt/usr/media` and the
+  writable watch-face data folder.

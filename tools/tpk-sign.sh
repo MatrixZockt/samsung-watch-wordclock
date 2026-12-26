@@ -91,7 +91,7 @@ cat > "$WORK/profiles.xml" <<EOF
 <profiles active="local" version="3.1">
 <profile name="local">
 <profileitem ca="" distributor="0" key="$AUTH" password="$TIZEN_CERT_PASSWORD" rootca=""/>
-<profileitem ca="" distributor="1" key="$DIST" password="matrixlocal" rootca=""/>
+<profileitem ca="" distributor="1" key="$DIST" password="${TIZEN_DIST_PASSWORD:-localdev}" rootca=""/>
 <profileitem ca="" distributor="2" key="" password="" rootca=""/>
 </profile>
 </profiles>

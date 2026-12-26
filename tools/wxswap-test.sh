@@ -156,13 +156,52 @@ check "no fresh reading leaves the dial" clouds "$(head -1 "$ART/.season")"
 source="$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
 check "and says so"                     "yes" "$source"
 
-# ---- 4b. the phone's location (fresh Samsung entry) beats the wx cache -------
-# The Samsung entry is fed over Bluetooth from the phone, so when it is fresh
-# it is the phone's own location and sky. A fresh wx cache must not win.
+# ---- 4b. the phone's weather first (26 Dec): a fresh Samsung entry decides,
+# even when a fresh network reading is also cached. The Open-Meteo fallback is
+# used only when the phone entry is old AND Wi-Fi is on AND no Bluetooth phone
+# is connected.
+printf '2.7 2 %s 0 0 0 0 0 0 0 0 0|Espelkamp\n' "$(date +%s)" > "$ART/cache.txt"
+printf '6.0 61 %s 2600 1.2\n' "$(date +%s)" > "$ART/.wxnet"
+DB="$ART/sky-cold.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=1 sh tools/wxswap.sh >/dev/null
+check "fresh phone entry beats network" ice "$(head -1 "$ART/.season")"
+check "and it came from the Samsung app" "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'from the Samsung app' && echo yes || echo no)"
+
+# stale phone entry + fallback allowed (wifi on, phone not linked) -> network
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE=/nonexistent NET=1 WXPHONE=0 WXWIFI=1 sh tools/wxswap.sh >/dev/null
+check "stale phone: network fallback decides" rain "$(head -1 "$ART/.season")"
+check "and it came from Open-Meteo" "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'from Open-Meteo' && echo yes || echo no)"
+
+# stale phone entry, phone linked by Bluetooth -> fallback must not run
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE=/nonexistent NET=1 WXPHONE=1 WXWIFI=1 sh tools/wxswap.sh >/dev/null
+check "no fallback while phone connected" rain "$(head -1 "$ART/.season")"
+check "and it said no fresh reading" "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+
+# stale phone entry, wifi off -> fallback must not run
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE=/nonexistent NET=1 WXPHONE=0 WXWIFI=0 sh tools/wxswap.sh >/dev/null
+check "no fallback while wifi is off" rain "$(head -1 "$ART/.season")"
+check "and it said no fresh reading again" "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+rm -f "$ART/.wxnet"
 printf '2.7 2 %s 0 0 0 0 0 0 0 0 0|Espelkamp\n' "$(date +%s)" > "$ART/cache.txt"
 DB="$ART/sky-cold.json" ART="$ART" WXCACHE="$ART/cache.txt" NET=0 sh tools/wxswap.sh >/dev/null
-check "fresh phone entry decides the sky" ice   "$(head -1 "$ART/.season")"
+check "no network: fresh phone entry decides" ice   "$(head -1 "$ART/.season")"
 check "and the wx cache did not"          "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'from the Samsung app' && echo yes || echo no)"
+
+# No internet (no default route) even with Wi-Fi up: the fallback must not
+# run, and a fresh cached network reading is ignored too.
+printf '6.0 61 %s 2600 1.2\n' "$(date +%s)" > "$ART/.wxnet"
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE=/nonexistent NET=1 WXPHONE=0 WXWIFI=1 WXROUTE=0 sh tools/wxswap.sh >/dev/null
+check "no internet: fallback skipped" ice "$(head -1 "$ART/.season")"
+check "and it said no fresh reading" "yes" "$(tail -1 "$ART/.wxswap.log" | grep -q 'no fresh reading' && echo yes || echo no)"
+
+# A failed fetch waits one cache period before a new try: the failure stamp
+# stops the attempt and writes no .wxnet.
+rm -f "$ART/.wxnet"
+date +%s > "$ART/.wxnetfail"
+DB="$ART/sky-stale.json" ART="$ART" WXCACHE=/nonexistent NET=1 WXPHONE=0 WXWIFI=1 WXROUTE=1 sh tools/wxswap.sh >/dev/null
+[ -f "$ART/.wxnet" ] && F=created || F=none
+check "failed fetch waits before retry" none "$F"
+check "and the dial is unchanged" ice "$(head -1 "$ART/.season")"
+rm -f "$ART/.wxnetfail"
 
 # ---- 5. the one-degree line, written bare and quoted -------------------------
 # The frost starts BELOW 1 C, so +1.0 is not frost and +0.5 is. Both spellings
@@ -188,6 +227,72 @@ PY
 )"
 [ -n "$CITY_WANT" ] || CITY_WANT="$(head -1 "$ART/.season")"   # DB without a current city: skip
 check "fallback city is cityId:current" "$CITY_WANT" "$(DB="$DBREAL" ART="$ART" NET=0 sh tools/wxswap.sh --city)"
+
+STATE_WANT="$(python3 - "$DBREAL" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1], encoding='utf-8', errors='replace'))
+cur = next((c for c in (d.get('WEATHER_INFO') or []) if c.get('CITY_LOC') == 'cityId:current'), None) or {}
+print(cur.get('CITY_STATE_ENG') or '')
+PY
+)"
+if [ -n "$STATE_WANT" ]; then
+  check "current state is cityId:current" "$STATE_WANT" "$(DB="$DBREAL" ART="$ART" NET=0 sh tools/wxswap.sh --state)"
+fi
+
+# ---- 7. a name alone is ambiguous: the state picks the right town -----------
+# Open-Meteo's geocoder answers "Cameron" with Cameron, Texas first (North
+# Carolina is further down), "London" with the UK first (Ontario second),
+# "Paris" with France first (Texas second). geo_pick() reads the watch's state
+# (CITY_STATE_ENG) and keeps the result whose admin1 matches it.
+GEO_CAM='{"results":[{"id":1,"name":"Cameron","latitude":30.85325,"longitude":-96.97693,"admin1":"Texas","country_code":"US"},{"id":2,"name":"Cameron","latitude":35.32682,"longitude":-79.2553,"admin1":"North Carolina","country_code":"US"}]}'
+check "geocoder picks Cameron, North Carolina" "35.32682 -79.2553" \
+  "$(printf '%s' "$GEO_CAM" | sh tools/wxswap.sh --geopick "North Carolina")"
+check "geocoder picks Cameron, Texas" "30.85325 -96.97693" \
+  "$(printf '%s' "$GEO_CAM" | sh tools/wxswap.sh --geopick "Texas")"
+check "geocoder falls back to the first" "30.85325 -96.97693" \
+  "$(printf '%s' "$GEO_CAM" | sh tools/wxswap.sh --geopick "")"
+check "geocoder falls back on unknown state" "30.85325 -96.97693" \
+  "$(printf '%s' "$GEO_CAM" | sh tools/wxswap.sh --geopick "Ontario")"
+GEO_LON='{"results":[{"name":"London","latitude":51.50853,"longitude":-0.12574,"admin1":"England","country_code":"GB"},{"name":"London","latitude":42.98339,"longitude":-81.23304,"admin1":"Ontario","country_code":"CA"}]}'
+check "geocoder picks London, Ontario" "42.98339 -81.23304" \
+  "$(printf '%s' "$GEO_LON" | sh tools/wxswap.sh --geopick "Ontario")"
+check "geocoder picks London, England" "51.50853 -0.12574" \
+  "$(printf '%s' "$GEO_LON" | sh tools/wxswap.sh --geopick "England")"
+GEO_PAR='{"results":[{"name":"Paris","latitude":48.85341,"longitude":2.3488,"admin1":"\u00cele-de-France","country_code":"FR"},{"name":"Paris","latitude":33.66094,"longitude":-95.55551,"admin1":"Texas","country_code":"US"}]}'
+check "geocoder picks Paris, Texas" "33.66094 -95.55551" \
+  "$(printf '%s' "$GEO_PAR" | sh tools/wxswap.sh --geopick "Texas")"
+# Open-Meteo spells it "Baden-Wurttemberg" without the umlaut while the watch
+# stores "Baden-Württemberg": the state match folds accents.
+GEO_WALD='{"results":[{"name":"Waldkirch","latitude":47.46859,"longitude":9.28665,"admin1":"Canton of St. Gallen","country_code":"CH"},{"name":"Waldkirch","latitude":48.09585,"longitude":7.96371,"admin1":"Baden-Wurttemberg","country_code":"DE"}]}'
+check "geocoder picks Waldkirch, St. Gallen" "47.46859 9.28665" \
+  "$(printf '%s' "$GEO_WALD" | sh tools/wxswap.sh --geopick "St. Gallen")"
+check "geocoder picks Waldkirch, Baden-Württemberg" "48.09585 7.96371" \
+  "$(printf '%s' "$GEO_WALD" | sh tools/wxswap.sh --geopick "Baden-Württemberg")"
+# San José: California is first, Costa Rica second; the watch's state is the
+# province "San José" and Open-Meteo's admin1 is "Provincia de San José".
+GEO_SJ='{"results":[{"name":"San Jose","latitude":37.33939,"longitude":-121.89496,"admin1":"California","country_code":"US"},{"name":"San José","latitude":9.93388,"longitude":-84.08489,"admin1":"Provincia de San José","country_code":"CR"}]}'
+check "geocoder picks San José, Costa Rica" "9.93388 -84.08489" \
+  "$(printf '%s' "$GEO_SJ" | sh tools/wxswap.sh --geopick "San José")"
+GEO_TIC='{"results":[{"name":"Ascona","latitude":46.15451,"longitude":8.77327,"admin1":"Ticino","country_code":"CH"}]}'
+check "geocoder normalises 'Canton of Ticino'" "46.15451 8.77327" \
+  "$(printf '%s' "$GEO_TIC" | sh tools/wxswap.sh --geopick "Canton of Ticino")"
+
+# ---- 8. wxswapd.sh hands over to wxd (file-change wait) ---------------------
+# The old 60 s stat loop was removed. wxswapd.sh is now only a launcher for
+# bin/wxd: it passes the weather DB path and exits if the binary is missing.
+# The file-change wake itself is tested in tools/wxd-test.sh.
+L="$ART/loop"
+mkdir -p "$L/bin"
+printf '#!/bin/sh\necho "wxd $1" > "%s/ran"\n' "$L" > "$L/bin/wxd"
+chmod 755 "$L/bin/wxd"
+ART="$L" DB="$L/weather.json" sh tools/wxswapd.sh >/dev/null 2>&1
+check "wxswapd hands over to wxd with the DB" "wxd $L/weather.json" "$(cat "$L/ran" 2>/dev/null)"
+rm -f "$L/bin/wxd"
+RC=0
+ART="$L" DB="$L/weather.json" sh tools/wxswapd.sh >/dev/null 2>&1 || RC=$?
+check "wxswapd fails without wxd" yes "$([ "$RC" -ne 0 ] && echo yes || echo no)"
+check "wxswapd logs the missing binary" yes "$(grep -q 'wxd missing' "$L/.wxswapd.log" 2>/dev/null && echo yes || echo no)"
+rm -rf "$L"
 
 printf '%s of %s passed, %s failed\n' "$pass" "$((pass + fail))" "$fail"
 [ "$fail" = 0 ] || exit 1
