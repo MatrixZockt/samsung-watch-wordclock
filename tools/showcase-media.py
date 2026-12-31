@@ -43,9 +43,9 @@ HOUR, MINS, WD, MON, DAY = 10, 10, 4, 12, 31
 # name, kicker, title, caption (two lines), accent, temperature, strip, fps,
 # frames (loop length), still frame, sheet label
 STATES = [
-    dict(key="clear", kicker="01 / 09 · CLEAR SKY · +21 °C", title="CLEAR",
+    dict(key="clear", kicker="01 / 09 · SPIRIT BLOSSOM · +21 °C", title="BLOSSOM",
          cap="Petals drift\nin the sun.", accent="#f3a9bf", temp=21,
-         strip="blossom", fps=10, frames=600, still=120, short="CLEAR SKY"),
+         strip="blossom", fps=10, frames=600, still=120, short="SPIRIT BLOSSOM"),
     dict(key="clouds", kicker="02 / 09 · CLOUDY · +14 °C", title="CLOUDS",
          cap="Pixel clouds\nroll past.", accent="#c8bedb", temp=14,
          strip="clouds", fps=10, frames=600, still=150, short="CLOUDS"),
@@ -73,6 +73,13 @@ STATES = [
          temp=12, strip="wind_gale", fps=10, frames=600, still=484,
          short="WIND · GALE"),
 ]
+
+# How long each state stays on screen in all-weathers.mp4 (before the speed
+# factor below) and how much the whole cut is sped up.
+CUT = dict(clear=3.75, clouds=2.75, rain=3.0, snow=2.75, ice=1.75, fog=2.75,
+           wind=2.5, wind_strong=2.5, wind_gale=2.75)
+SPEED = 1.25
+FADE = 0.3
 
 MONO = "JetBrainsMono-NF-Regular"
 MONO_MED = "JetBrainsMono-NF-Medium"
@@ -278,32 +285,37 @@ def main():
 
     if not a.stills and not a.no_combined and a.only is None:
         seg_dir = os.path.join(TMP, "seg")
+        shutil.rmtree(seg_dir, ignore_errors=True)
         os.makedirs(seg_dir, exist_ok=True)
         segs = []
         for st in STATES:
             seg = os.path.join(seg_dir, st["key"] + ".mp4")
-            if not os.path.exists(seg):
-                render_clip(st, seg, seconds=6.0, crf="14")
+            render_clip(st, seg, seconds=CUT[st["key"]], crf="14")
             segs.append(seg)
         cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
         for s in segs:
             cmd += ["-i", s]
         fc = []
-        for i in range(len(segs)):
-            fc.append("[%d:v]fps=30,settb=1/30,setpts=PTS-STARTPTS[v%d]" % (i, i))
+        lengths = []
+        for i, st in enumerate(STATES):
+            ln = CUT[st["key"]] / SPEED
+            lengths.append(ln)
+            fc.append("[%d:v]setpts=PTS/%.4f,fps=30,settb=1/30,"
+                      "setpts=PTS-STARTPTS[v%d]" % (i, SPEED, i))
         prev = "[v0]"
-        offset = 5.5
+        offset = lengths[0] - FADE
         for i in range(1, len(segs)):
             out = "[x%d]" % i
-            fc.append("%s[v%d]xfade=transition=fade:duration=0.5:offset=%.2f%s"
-                      % (prev, i, offset, out))
+            fc.append("%s[v%d]xfade=transition=fade:duration=%.2f:offset=%.2f%s"
+                      % (prev, i, FADE, offset, out))
             prev = out
-            offset += 5.5
+            if i < len(segs) - 1:
+                offset += lengths[i] - FADE
         # audio: concat of the silent tracks, cut to the joined video length
         acmd = "".join("[%d:a]" % i for i in range(len(segs))) + \
             "concat=n=%d:v=0:a=1[aout]" % len(segs)
         fc.append(acmd)
-        total = 6.0 + (len(segs) - 1) * 5.5
+        total = float(offset + lengths[-1])
         cmd += ["-filter_complex", ";".join(fc), "-map", prev, "-map", "[aout]",
                 "-t", "%.3f" % total,
                 "-c:v", "libx264", "-preset", "slow", "-crf", "17",

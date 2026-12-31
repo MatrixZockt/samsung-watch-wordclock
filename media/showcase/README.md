@@ -9,7 +9,7 @@ Each state has its own accent colour and temperature, chosen to match the art.
 
 | # | State | Accent | Temp | Loop |
 |---|-------|--------|------|------|
-| 1 | Clear (blossom petals) | `#f3a9bf` | +21 °C | 60 s, 10 fps |
+| 1 | Spirit Blossom (blossom petals) | `#f3a9bf` | +21 °C | 60 s, 10 fps |
 | 2 | Clouds | `#c8bedb` | +14 °C | 60 s, 10 fps |
 | 3 | Rain on glass | `#8fc0e8` | +9 °C | 60 s, 10 fps |
 | 4 | Snow | `#d9e8f4` | −3 °C | 60 s, 10 fps |
@@ -24,19 +24,26 @@ Each state has its own accent colour and temperature, chosen to match the art.
 ```
 stills/<state>.png          1080 × 1080 PNG, one still per state
 clips/<state>.mp4           1080 × 1080 H.264, one full loop (silent AAC)
-all-weathers.mp4            50 s cut through all nine states (0.5 s fades)
+all-weathers.mp4            17 s cut through all nine states (1.25× speed, 0.3 s fades)
 contact-sheet.jpg           3 × 3 overview of all stills
 ```
 
 Clips run at the watch's own frame rate (10 fps for the strips, 15 fps for fog)
 so they match what the dial really does. Each clip loops cleanly.
 
+## Post text (ready to use)
+
+> My Gear S3 word clock now reads the sky. Nine weather animations: petals on a
+> clear day, pixel clouds, rain on the glass, snow, frost, fog, and three
+> strengths of wind. It updates by itself, no phone or PC needed.
+> #TizenWatch #GearS3 #watchface
+
 ## Post ideas
 
 One post, one clip, short text. Suggested captions:
 
-1. **Clear** — "Sunny? Petals fall across the dial for a full minute before they
-   repeat. #TizenWatch #GearS3"
+1. **Spirit Blossom** — "Sunny? Petals fall across the dial for a full minute
+   before they repeat. #TizenWatch #GearS3"
 2. **Clouds** — "No sun today. Pixel clouds roll past the type. #watchface
    #GearS3"
 3. **Rain** — "Rain on the glass, not in the air. Drops sit, then run."
@@ -54,7 +61,7 @@ weather picks the animation; the watch updates it by itself."
 
 - clear: "Dark square card showing a round Gear S3 word-clock dial with pink
   petals drifting over the words TEN / TEN and the date THU · DEC 31. Kicker:
-  01 / 09 · CLEAR SKY · +21 °C. Title: CLEAR."
+  01 / 09 · SPIRIT BLOSSOM · +21 °C. Title: BLOSSOM."
 - clouds: same card, pixel clouds drifting across the dial, accent lilac, title
   CLOUDS.
 - rain: raindrops on the dial glass with running trails, blue accent, title RAIN.
