@@ -1337,51 +1337,60 @@ def cloud_layer(frame):
 
 
 # --- wind -----------------------------------------------------------------
-# A strong-wind state: small gusts crossing the dial, meant to be ignorable.
+# A windy state: a steady stream of gust lines sweeps across the whole dial,
+# from one rim to the other. MANY gusts are on the glass at the same time (a
+# breeze keeps ~3 in flight, a gale ~6), because the dial should read as wind
+# at a glance and not as one lone stroke.
 #
-# Two things were measured rather than guessed. First, DUTY CYCLE decides whether
-# a decorative layer nags: an early draft had motion in 96 of every 100 frames
-# and read as noise while watching the time. Four gusts at 13 % of the loop each
-# put this at ~52 % -- half the dial quiet, never more than one gust at a time.
-# Second, every appearance is eased: the stroke is written with smoothstep and
-# multiplied by a fade envelope, so nothing pops into existence at full strength.
+# Each gust has one life and its path starts and ends OFF the dial (x = -46 to
+# ~406). The head writes the line in, the tail follows the head the whole way,
+# and at the end the tail catches the head at the far end so the line is GONE --
+# removed, not faded in place. There is only a short ease-in over the first 8 %
+# of the life; no fade-out. What the eye sees is a line that slides in, crosses
+# the dial and leaves it completely.
 #
-# The shape is a brushed line that does one slalom and one loop (a loop that
-# crosses itself, not a spiral), and the line is never complete: the tail chases
-# the head from the first frame, so at most `WIND_WINDOW` of the path is visible.
-# tools/season.sh only copies this strip over `petals_*` when the current wind is
-# at or above the threshold -- on a calm day the dial never shows it at all.
+# The three strips still exist because the engine plays fixed art and season.sh
+# gates on the Beaufort bands (7.0 / 10.8 / 17.2 m/s), but they now differ only
+# in how many gusts they carry: 14, 20 and 28 per 60 s loop. The gust rows are
+# built once per level by _wind_gusts() so the three bands cannot drift apart.
+# tools/season.sh only copies these strips over `petals_*` when it is windy.
 WIND_INK = "#dbe9f4"
-WIND_WINDOW = 0.46      # most of its own path a gust may show at once
-WIND_FADE_IN = 0.26
-WIND_FADE_OUT = 0.34
+WIND_WINDOW = 0.40      # most of its own path a gust shows at once
+WIND_FADE_IN = 0.08     # ease the head in; the exit is geometric, never faded
+WIND_HEAD_AT = 0.55     # share of the life spent writing the head to the end
 WIND_LOOP_AT = 0.58     # loop past halfway, so the window can hold all of it
+WIND_X0 = -46.0         # path starts and ends off the dial (dial is 0..360)
+WIND_LEN = 452.0
+WIND_COUNTS = {"wind": 14, "wind_strong": 20, "wind_gale": 28}
+WIND_SEEDS = {"wind": 11, "wind_strong": 23, "wind_gale": 37}
+WIND_LIFE = 0.26        # ~15.6 s to cross 452 px at 10 fps
 
-# Three strips, not one, because the engine plays fixed art: how much wind is
-# showing has to be baked into the frames. The levels follow the Beaufort bands
-# that season.sh gates on -- fresh breeze (7.0 m/s), strong breeze (10.8) and
-# gale (17.2) -- and each is denser than the one below it, in both count and
-# overlap. Measured over the 600-frame loop: 49 %, 68 %, 76 % of frames carry a
-# gust, and only the gale ever shows two at once (48 frames). No gust crosses
-# the loop seam, so the 60 s cycle still closes cleanly.
-#
-# x0, y, length, loop r, bend in, bend out, tilt, phase, thickness, alpha
-WIND_BREEZE = (( 52, 44, 176, 11.0, -11, 10, -0.050, 0.02, 4.6, 0.200),
-               (150, 256, 164, 10.0, 10, -10, 0.050, 0.28, 4.4, 0.180),
-               ( 30, 322, 172, 10.5, -10, 10, -0.040, 0.54, 4.4, 0.190),
-               (168, 120, 160,  10.0,  9,  -9, 0.055, 0.78, 4.2, 0.175))
 
-WIND_LEVELS = {
-    "wind": dict(life=0.13, drift=62.0, gusts=WIND_BREEZE),
-    "wind_strong": dict(life=0.12, drift=74.0, gusts=WIND_BREEZE + (
-        ( 96,  86, 168, 10.5,  -9,   9, -0.045, 0.15, 4.4, 0.185),
-        ( 60, 288, 162, 10.0,   9,  -9, 0.040, 0.66, 4.2, 0.180))),
-    "wind_gale": dict(life=0.11, drift=88.0, gusts=WIND_BREEZE + (
-        ( 96,  86, 168, 10.5,  -9,   9, -0.045, 0.15, 4.4, 0.185),
-        ( 60, 288, 162, 10.0,   9,  -9, 0.040, 0.66, 4.2, 0.180),
-        (140,  26, 158, 10.0,  -8,   8, -0.050, 0.09, 4.2, 0.180),
-        (110, 344, 166, 10.5,   9,  -9, 0.045, 0.40, 4.4, 0.185))),
-}
+def _wind_gusts(n, seed):
+    """n gust rows spread evenly over the dial's height and the loop time.
+
+    Row: x0, y, length, loop r, bend in, bend out, tilt, phase, thickness,
+    alpha. Deterministic for a seed, so a rebuild is the same art.
+    """
+    rnd = random.Random(seed)
+    rows = []
+    for i in range(n):
+        y = 36.0 + (i + 0.5) * (288.0 / n) + rnd.uniform(-7.0, 7.0)
+        phase = ((i + rnd.uniform(-0.18, 0.18)) / n) % 1.0
+        sign = -1 if i % 2 else 1
+        rows.append((WIND_X0 + rnd.uniform(-8.0, 8.0), y,
+                     WIND_LEN + rnd.uniform(-14.0, 14.0),
+                     rnd.uniform(9.0, 12.0),
+                     sign * rnd.uniform(8.0, 12.0),
+                     -sign * rnd.uniform(8.0, 12.0),
+                     -sign * rnd.uniform(0.035, 0.055),
+                     phase, rnd.uniform(4.2, 4.8), rnd.uniform(0.20, 0.24)))
+    return tuple(rows)
+
+
+WIND_LEVELS = {lvl: dict(life=WIND_LIFE,
+                         gusts=_wind_gusts(n, WIND_SEEDS[lvl]))
+               for lvl, n in WIND_COUNTS.items()}
 
 _WIND_PLANS = {}
 
@@ -1502,17 +1511,15 @@ def wind_layer(frame, level="wind"):
         if u >= life:
             continue
         p = u / life
-        if p < 0.5:                       # the head writes, the tail follows it
-            head = _wind_smooth(p / 0.5)
+        if p < WIND_HEAD_AT:              # the head writes along the path
+            head = _wind_smooth(p / WIND_HEAD_AT)
             tail = max(0.0, head - WIND_WINDOW)
-        else:                             # head parked, the tail closes it up
+        else:                             # head parked off the dial; tail follows
             head = 1.0
-            tail = WIND_WINDOW + (1.0 - WIND_WINDOW) * _wind_smooth((p - 0.5) / 0.5)
-        env = (_wind_smooth(p / WIND_FADE_IN)
-               * _wind_smooth((1.0 - p) / WIND_FADE_OUT))
-        if env <= 0.02:
-            continue
-        x = g["x0"] + cfg["drift"] * _wind_smooth(p)
+            tail = (WIND_WINDOW + (1.0 - WIND_WINDOW)
+                    * _wind_smooth((p - WIND_HEAD_AT) / (1.0 - WIND_HEAD_AT)))
+        env = _wind_smooth(p / WIND_FADE_IN)
+        x = g["x0"]
         y = g["y"] + 2.0 * math.sin(t * 0.9 + g["y"])
         moved = [(px + x, py + y) for px, py in g["pts"]]
         out.append(_wind_ribbon(
@@ -1801,10 +1808,28 @@ def date_groups(date):
             part("day", SRC_DAY, days))
 
 
+def render_wind_strips(out):
+    """The three wind strips, 600 frames each. The `wind_` prefix clears all
+    three before writing, so no stale frame can survive a rebuild."""
+    for old in os.listdir(out):
+        if old.startswith("wind_") and old.endswith(".png"):
+            os.unlink(os.path.join(out, old))
+    for level in WIND_LEVELS:
+        for s in range(PETAL_FRAMES):
+            render("%s_%03d.png" % (level, s), out,
+                   wind_layer(s, level), background=False)
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "out", FACE_ID)
     os.makedirs(out, exist_ok=True)
+    if "wind" in sys.argv[2:]:
+        # Rebuild just the wind strips (the rest of the art takes minutes and
+        # its inputs did not change).
+        render_wind_strips(out)
+        print("wrote wind strips in", out)
+        return
 
     # static background (the label is measured first so the rule can sit tight,
     # and the date strip's cells are measured before its box is drawn)
@@ -1886,13 +1911,7 @@ def main():
     # the wind strips: one per strength level, only ever swapped in by
     # tools/season.sh and only while the reading says it is actually windy (see
     # the note above wind_layer). The `wind_` prefix clears all three.
-    for old in os.listdir(out):
-        if old.startswith("wind_") and old.endswith(".png"):
-            os.unlink(os.path.join(out, old))
-    for level in WIND_LEVELS:
-        for s in range(PETAL_FRAMES):
-            render("%s_%03d.png" % (level, s), out,
-                   wind_layer(s, level), background=False)
+    render_wind_strips(out)
 
     # the empty strip: 300 identical transparent frames, so a freezing clear
     # day can still be a strip (the engine can only play a set, not nothing --

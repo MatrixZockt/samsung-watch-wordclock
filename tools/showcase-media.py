@@ -43,41 +43,33 @@ HOUR, MINS, WD, MON, DAY = 10, 10, 4, 12, 31
 # name, kicker, title, caption (two lines), accent, temperature, strip, fps,
 # frames (loop length), still frame, sheet label
 STATES = [
-    dict(key="clear", kicker="01 / 09 · SPIRIT BLOSSOM · +21 °C", title="BLOSSOM",
+    dict(key="clear", kicker="01 / 07 · SPIRIT BLOSSOM · +21 °C", title="BLOSSOM",
          cap="Petals drift\nin the sun.", accent="#f3a9bf", temp=21,
          strip="blossom", fps=10, frames=600, still=120, short="SPIRIT BLOSSOM"),
-    dict(key="clouds", kicker="02 / 09 · CLOUDY · +14 °C", title="CLOUDS",
+    dict(key="clouds", kicker="02 / 07 · CLOUDY · +14 °C", title="CLOUDS",
          cap="Pixel clouds\nroll past.", accent="#c8bedb", temp=14,
          strip="clouds", fps=10, frames=600, still=150, short="CLOUDS"),
-    dict(key="rain", kicker="03 / 09 · RAIN · +9 °C", title="RAIN",
+    dict(key="rain", kicker="03 / 07 · RAIN · +9 °C", title="RAIN",
          cap="Drops on glass,\nrunners in bursts.", accent="#8fc0e8", temp=9,
          strip="rain", fps=10, frames=600, still=120, short="RAIN"),
-    dict(key="snow", kicker="04 / 09 · SNOW · −3 °C", title="SNOW",
+    dict(key="snow", kicker="04 / 07 · SNOW · −3 °C", title="SNOW",
          cap="Quiet flakes,\nbarely drifting.", accent="#d9e8f4", temp=-3,
          strip="snow", fps=10, frames=600, still=120, short="SNOW"),
-    dict(key="ice", kicker="05 / 09 · FREEZING · −8 °C", title="ICE",
+    dict(key="ice", kicker="05 / 07 · FREEZING · −8 °C", title="ICE",
          cap="The whole pane\nfreezes over.", accent="#a8dff2", temp=-8,
          strip="ice", fps=10, frames=80, still=None, short="ICE"),
-    dict(key="fog", kicker="06 / 09 · FOG · +6 °C", title="FOG",
+    dict(key="fog", kicker="06 / 07 · FOG · +6 °C", title="FOG",
          cap="Mist banks move\nunder the type.", accent="#b9bec5", temp=6,
          strip="fog_banks", fps=15, frames=300, still=120, short="FOG"),
-    dict(key="wind", kicker="07 / 09 · WIND 7+ m/s · +17 °C", title="WIND I",
-         cap="Four thin gusts\ncross the dial.", accent="#d7e5da", temp=17,
-         strip="wind", fps=10, frames=600, still=486, short="WIND"),
-    dict(key="wind_strong", kicker="08 / 09 · WIND 10.8+ m/s · +15 °C",
-         title="WIND II", cap="Six gusts,\ncloser together.", accent="#cfe0d2",
-         temp=15, strip="wind_strong", fps=10, frames=600, still=484,
-         short="WIND · STRONG"),
-    dict(key="wind_gale", kicker="09 / 09 · WIND 17.2+ m/s · +12 °C",
-         title="WIND III", cap="Eight gusts,\ntwo at once.", accent="#c3d6cc",
-         temp=12, strip="wind_gale", fps=10, frames=600, still=484,
-         short="WIND · GALE"),
+    dict(key="windy", kicker="07 / 07 · WINDY · +15 °C", title="WINDY",
+         cap="Gusts sweep across\nthe whole dial.", accent="#cfe0d2", temp=15,
+         strip="wind_gale", fps=10, frames=600, still=562, short="WINDY"),
 ]
 
 # How long each state stays on screen in all-weathers.mp4 (before the speed
 # factor below) and how much the whole cut is sped up.
 CUT = dict(clear=3.75, clouds=2.75, rain=3.0, snow=2.75, ice=1.75, fog=2.75,
-           wind=2.5, wind_strong=2.5, wind_gale=2.75)
+           windy=3.5)
 SPEED = 1.25
 FADE = 0.3
 
@@ -279,8 +271,23 @@ def main():
 
     if a.only is None:
         sheet = os.path.join(OUT, "contact-sheet.jpg")
-        run(["magick", "montage", *stills, "-tile", "3x3", "-geometry",
-             "540x540+8+8", "-background", "black", "-quality", "90", sheet])
+        card_w, gap, cols, rows = 540, 8, 4, 2
+        w = cols * card_w + (cols + 1) * gap
+        h = rows * card_w + (rows + 1) * gap
+        args = ["magick", "-size", "%dx%d" % (w, h), "xc:#000000"]
+        for idx, p in enumerate(stills):
+            row, col = divmod(idx, cols)
+            if row == 1:
+                n = len(stills) - cols
+                row_w = n * card_w + (n - 1) * gap
+                x = (w - row_w) // 2 + col * (card_w + gap)
+            else:
+                x = gap + col * (card_w + gap)
+            y = gap + row * (card_w + gap)
+            args += ["(", p, "-resize", "%dx%d!" % (card_w, card_w), ")",
+                     "-geometry", "+%d+%d" % (x, y), "-composite"]
+        args += ["-quality", "90", sheet]
+        run(args)
         print("sheet", os.path.relpath(sheet, ROOT))
 
     if not a.stills and not a.no_combined and a.only is None:
