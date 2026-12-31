@@ -1337,54 +1337,57 @@ def cloud_layer(frame):
 
 
 # --- wind -----------------------------------------------------------------
-# A windy state: a steady stream of gust lines sweeps across the whole dial,
-# from one rim to the other. MANY gusts are on the glass at the same time (a
-# breeze keeps ~3 in flight, a gale ~6), because the dial should read as wind
-# at a glance and not as one lone stroke.
+# A windy state: SHORT gust strokes (~170 px, the original shape: a bowed run,
+# one loop, a bowed run out), but many of them on the dial at the same time and
+# randomized over it. A breeze keeps ~3 in flight, a gale ~6.
 #
-# Each gust has one life and its path starts and ends OFF the dial (x = -46 to
-# ~406). The head writes the line in, the tail follows the head the whole way,
-# and at the end the tail catches the head at the far end so the line is GONE --
-# removed, not faded in place. There is only a short ease-in over the first 8 %
-# of the life; no fade-out. What the eye sees is a line that slides in, crosses
-# the dial and leaves it completely.
+# Each gust is born at a random spot inside the dial (x0 = -70..200, y = 44..316),
+# drifts right far enough that its whole path ends past the right rim (x ~ 400),
+# and lives one life. The head writes the stroke in, the tail follows the head,
+# and in the second half of the life the tail catches the head, so the stroke is
+# REMOVED -- never faded in place. Only the first 8 % of the life eases in.
 #
 # The three strips still exist because the engine plays fixed art and season.sh
-# gates on the Beaufort bands (7.0 / 10.8 / 17.2 m/s), but they now differ only
-# in how many gusts they carry: 14, 20 and 28 per 60 s loop. The gust rows are
+# gates on the Beaufort bands (7.0 / 10.8 / 17.2 m/s), but they differ only in
+# how many gusts they carry: 14, 20 and 28 per 60 s loop. The gust rows are
 # built once per level by _wind_gusts() so the three bands cannot drift apart.
 # tools/season.sh only copies these strips over `petals_*` when it is windy.
 WIND_INK = "#dbe9f4"
-WIND_WINDOW = 0.40      # most of its own path a gust shows at once
+WIND_WINDOW = 0.46      # most of its own path a gust shows at once
 WIND_FADE_IN = 0.08     # ease the head in; the exit is geometric, never faded
 WIND_HEAD_AT = 0.55     # share of the life spent writing the head to the end
 WIND_LOOP_AT = 0.58     # loop past halfway, so the window can hold all of it
-WIND_X0 = -46.0         # path starts and ends off the dial (dial is 0..360)
-WIND_LEN = 452.0
+WIND_X0_RANGE = (-70.0, 200.0)     # where a stroke is born along x
+WIND_Y_RANGE = (44.0, 316.0)
+WIND_LEN_RANGE = (150.0, 196.0)    # short stroke, as the first wind art was
+WIND_END_RANGE = (400.0, 430.0)    # where the whole stroke has left the dial
 WIND_COUNTS = {"wind": 14, "wind_strong": 20, "wind_gale": 28}
 WIND_SEEDS = {"wind": 11, "wind_strong": 23, "wind_gale": 37}
-WIND_LIFE = 0.26        # ~15.6 s to cross 452 px at 10 fps
+WIND_LIFE = 0.26        # ~15.6 s per gust at 10 fps
 
 
 def _wind_gusts(n, seed):
-    """n gust rows spread evenly over the dial's height and the loop time.
+    """n gust rows, randomized over the dial and the loop time.
 
     Row: x0, y, length, loop r, bend in, bend out, tilt, phase, thickness,
-    alpha. Deterministic for a seed, so a rebuild is the same art.
+    alpha, drift. Deterministic for a seed, so a rebuild is the same art.
     """
     rnd = random.Random(seed)
     rows = []
     for i in range(n):
-        y = 36.0 + (i + 0.5) * (288.0 / n) + rnd.uniform(-7.0, 7.0)
+        y = rnd.uniform(*WIND_Y_RANGE)
+        x0 = rnd.uniform(*WIND_X0_RANGE)
+        length = rnd.uniform(*WIND_LEN_RANGE)
+        drift = rnd.uniform(*WIND_END_RANGE) - x0
         phase = ((i + rnd.uniform(-0.18, 0.18)) / n) % 1.0
         sign = -1 if i % 2 else 1
-        rows.append((WIND_X0 + rnd.uniform(-8.0, 8.0), y,
-                     WIND_LEN + rnd.uniform(-14.0, 14.0),
+        rows.append((x0, y, length,
                      rnd.uniform(9.0, 12.0),
                      sign * rnd.uniform(8.0, 12.0),
                      -sign * rnd.uniform(8.0, 12.0),
                      -sign * rnd.uniform(0.035, 0.055),
-                     phase, rnd.uniform(4.2, 4.8), rnd.uniform(0.20, 0.24)))
+                     phase, rnd.uniform(4.2, 4.8), rnd.uniform(0.20, 0.24),
+                     drift))
     return tuple(rows)
 
 
@@ -1440,14 +1443,15 @@ def wind_plan(level="wind"):
     if level in _WIND_PLANS:
         return _WIND_PLANS[level]
     plan = []
-    for x0, y, length, b, ha, hb, rot, phase, thick, alpha in WIND_LEVELS[level]["gusts"]:
+    for (x0, y, length, b, ha, hb, rot, phase, thick, alpha,
+         drift) in WIND_LEVELS[level]["gusts"]:
         pts = _wind_path(length, b, ha, hb, rot)
         acc = [0.0]
         for i in range(1, len(pts)):
             acc.append(acc[-1] + math.hypot(pts[i][0] - pts[i - 1][0],
                                             pts[i][1] - pts[i - 1][1]))
         plan.append(dict(pts=pts, acc=acc, total=acc[-1], x0=x0, y=y,
-                         phase=phase, thick=thick, alpha=alpha))
+                         phase=phase, thick=thick, alpha=alpha, drift=drift))
     _WIND_PLANS[level] = plan
     return plan
 
@@ -1519,7 +1523,7 @@ def wind_layer(frame, level="wind"):
             tail = (WIND_WINDOW + (1.0 - WIND_WINDOW)
                     * _wind_smooth((p - WIND_HEAD_AT) / (1.0 - WIND_HEAD_AT)))
         env = _wind_smooth(p / WIND_FADE_IN)
-        x = g["x0"]
+        x = g["x0"] + g["drift"] * _wind_smooth(p)
         y = g["y"] + 2.0 * math.sin(t * 0.9 + g["y"])
         moved = [(px + x, py + y) for px, py in g["pts"]]
         out.append(_wind_ribbon(

@@ -17,10 +17,12 @@ Each state has its own accent colour and temperature, chosen to match the art.
 | 6 | Fog | `#b9bec5` | +6 °C | 20 s, 15 fps |
 | 7 | Windy (gusts across the dial) | `#cfe0d2` | +15 °C | 60 s, 10 fps |
 
-The wind card shows the densest wind strip: many thin gust lines cross the dial
-at the same time, each one slides in from one rim and leaves at the other. The
-watch itself still picks one of three wind bands by wind speed (7 / 10.8 /
-17.2 m/s), with 14, 20 or 28 gusts per minute loop; the card uses the strongest.
+The wind card shows the densest wind strip: short gust strokes (the original
+looped shape) appear at random spots across the dial, several at the same time.
+Each stroke is drawn in, slides right across the dial and is then removed by its
+tail (never faded in place). The watch itself still picks one of three wind
+bands by wind speed (7 / 10.8 / 17.2 m/s), with 14, 20 or 28 gusts per minute
+loop; the card uses the strongest.
 
 ## Files
 
@@ -69,8 +71,8 @@ weather picks the animation; the watch updates it by itself."
 - snow: sparse small white flakes on the dial, pale blue accent, title SNOW.
 - ice: the dial covered in a frozen pane of frost, cyan accent, title ICE.
 - fog: soft grey mist banks under the dial text, grey accent, title FOG.
-- windy: several thin looped gust lines crossing the dial at once, green-grey
-  accent, title WINDY.
+- windy: several short looped gust strokes scattered over the dial at once,
+  green-grey accent, title WINDY.
 
 ## Regenerate
 

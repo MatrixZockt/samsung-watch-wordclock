@@ -63,7 +63,7 @@ STATES = [
          strip="fog_banks", fps=15, frames=300, still=120, short="FOG"),
     dict(key="windy", kicker="07 / 07 · WINDY · +15 °C", title="WINDY",
          cap="Gusts sweep across\nthe whole dial.", accent="#cfe0d2", temp=15,
-         strip="wind_gale", fps=10, frames=600, still=562, short="WINDY"),
+         strip="wind_gale", fps=10, frames=600, still=474, short="WINDY"),
 ]
 
 # How long each state stays on screen in all-weathers.mp4 (before the speed
