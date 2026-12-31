@@ -166,6 +166,13 @@ python3 gen.py
 Requirements: Python 3, ImageMagick (`magick`), the fonts **DejaVu Sans** and
 **Noto Serif CJK JP**.
 
+## License
+
+MIT for the project code, scripts, documentation and generated face art. See
+[LICENSE](LICENSE). A few third-party items (the Mozilla CA certificate bundle,
+fonts used only at build time, and the old Facer-format files) keep their own
+terms and are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Notes
 
 - Custom `.tpk` watch-face apps cannot be installed on retail 5.5 without a
